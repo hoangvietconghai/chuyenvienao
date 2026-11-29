@@ -328,7 +328,7 @@ Nhằm phục vụ đồng chí Phó Chánh Văn phòng trong việc **rèn luy�
    - Nút `.z-window-close` trên modal `Biểu đồ xử lý` không đóng ổn định; dùng phím `Escape` (`agent-browser --cdp 9229 press Escape`).
 5. **Thao tác nút `Hoàn thành`:**
    - Trong DOM của modal chi tiết có nút `Hoàn thành phát hành` (bị ẩn) đứng trước nút `Hoàn thành` thật. Luôn kiểm tra nút đang hiển thị (`offsetParent !== null`) và khớp chính xác `textContent.trim() === 'Hoàn thành'`.
-   - Sau khi bấm sẽ mở modal xác nhận `Hoàn thành xử lý văn bản` $\rightarrow$ điền lý do vào `textarea` rồi mới bấm `Hoàn thành`.
+   - Sau khi bấm sẽ mở modal xác nhận `Hoàn thành xử lý văn bản` $\rightarrow$ **kiểm tra nếu trong modal có bảng danh sách nhiều luồng (từ 2 dòng trở lên)** (ví dụ 1 luồng *Đã hoàn thành*, 1 luồng *Chờ xử lý*), **bắt buộc tích checkbox "Chọn tất cả" ở Cột 1, hàng đầu tiên (hàng tiêu đề của bảng)** trước khi điền lý do vào `textarea` (`Nội dung hoàn thành`) và bấm `Hoàn thành`.
 6. **Thao tác pop-up `Chuyển văn bản`:**
    - Ô `Ý kiến chuyển` (`textarea`) luôn có sẵn nội dung mặc định `"Trình đồng chí Bí thư xem xét; Văn phòng lưu, theo dõi"` $\rightarrow$ **bắt buộc xoá sạch** trước khi nhập chỉ đạo mới và hạn xử lý.
    - Danh sách chọn cá nhân sử dụng `z-bandbox` (`input[placeholder="Chọn cá nhân"]`, `.z-bandbox-btn`). Trong popup `.z-bandbox-pp`, mỗi dòng `tr.z-listitem` có 3 checkbox theo thứ tự cột: `[0] = Chủ trì`, `[1] = Phối hợp`, `[2] = Nhận để biết`.
