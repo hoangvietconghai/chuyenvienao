@@ -80,12 +80,13 @@ class TaskCreateRequest(BaseModel):
     lanh_dao_chi_dao: Optional[str] = None
     cap_trinh: Optional[str] = None
     ngay_giao: Optional[str] = None
-    deadline_date: str
+    deadline_date: Optional[str] = None
     deadline_time: Optional[str] = "17:00"
     deadline_type: Optional[str] = "EXACT"
     muc_do_uu_tien: Optional[str] = "Bình thường"
     linh_vuc: Optional[str] = "Chung"
     co_quan_phoi_hop: Optional[List[str]] = None
+    so_hieu_vb_ket_qua: Optional[str] = None
 
 
 class TaskStatusUpdateRequest(BaseModel):

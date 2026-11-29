@@ -554,4 +554,75 @@ Toàn bộ các quy chuẩn chung tại Skill nền tảng này được kế th
    * Ngay sau khi đã hoàn thành việc tạo/xuất tệp văn bản kết quả (`.docx`, `.xlsx`...) thành công và người dùng đã xác nhận hoặc đối soát xong, **AI Agent BẮT BUỘC PHẢI TỰ ĐỘNG XOÁ BỎ NGAY CÁC SCRIPT DÙNG 1 LẦN NÀY**.
    * Tuyệt đối không để lưu cữu các script dùng một lần trong thư mục `scripts/` làm rác hệ thống và gây nhầm lẫn trong quá trình quản lý mã nguồn.
 
+---
+
+## PHẦN XI: JSON SCHEMA & HƯỚNG DẪN GỌI ENGINE `export_docx.py`
+
+Mọi skill soạn thảo văn bản Đảng khi xuất tệp `.docx` đều gọi hàm `export_party_document(data, output_path=None)` từ `scripts/export_docx.py` (hoặc truyền JSON qua CLI).
+
+### 1. Bảng ánh xạ `doc_type` ↔ Skill ↔ Thư mục đầu ra
+
+| `doc_type` | Tên loại văn bản | Skill tương ứng | Thư mục lưu trữ (`van_ban_du_thao/[Năm]/...`) | Có `Kính gửi`? |
+|:---:|:---|:---|:---|:---:|
+| `"CV"` | Công văn (không có tên loại ở giữa) | `cong-van` | `Cong_van/` | **Có** |
+| `"TTr"` | TỜ TRÌNH | `to-trinh` | `To_trinh/` | **Có** |
+| `"KH"` | KẾ HOẠCH | `ke-hoach` | `Ke_hoach/` | Không |
+| `"BC"` | BÁO CÁO | `bao-cao` / `bao-cao-thang` | `Bao_cao/` | Không |
+| `"NQ"` | NGHỊ QUYẾT | `nghi-quyet` | `Nghi_quyet/` | Không |
+| `"QD"` | QUYẾT ĐỊNH | `quyet-dinh` | `Quyet_dinh/` | Không |
+| `"TB"` | THÔNG BÁO | `thong-bao` | `Thong_bao/` | Không |
+| `"KL"` | KẾT LUẬN | `ket-luan` | `Ket_luan/` | Không |
+| `"CT"` | CHỈ THỊ | `chi-thi` | `Chi_thi/` | Không |
+| `"CTR"` | CHƯƠNG TRÌNH | `chi-thi` | `Chuong_trinh/` | Không |
+
+### 2. Cấu trúc JSON Input Chuẩn (`data: dict`)
+
+```json
+{
+  "doc_type": "CV | TTr | KH | BC | NQ | QD | TB | KL | CT | CTR",
+  "co_quan_cap_tren": "ĐẢNG BỘ TỈNH KHÁNH HOÀ",
+  "co_quan_ban_hanh": "ĐẢNG UỶ XÃ CÔNG HẢI",
+  "so_hieu": "Số        -CV/ĐU",
+  "dia_danh_ngay": "Công Hải, ngày   tháng   năm 2026",
+  "ten_loai": "Tùy chọn - ghi đè tên loại nếu cần (vd: THÔNG BÁO)",
+  "trich_yeu": "Trích yếu nội dung (CV tự đặt dưới Số hiệu cỡ 12 nghiêng; các loại khác đặt dưới Tên loại cỡ 14 đậm)",
+  "kinh_gui": ["CHỈ DÙNG CHO CV VÀ TTr — các loại khác engine tự bỏ qua"],
+  "can_cu": [
+    "Căn cứ Điều lệ Đảng Cộng sản Việt Nam; (tuỳ chọn, chủ yếu dùng cho QD)"
+  ],
+  "noi_dung": [
+    "Đoạn văn bản mở đầu...",
+    "**I. ĐỀ MỤC LỚN**",
+    "**1. Tiêu đề chỉ mục:** Nội dung diễn giải in thường sau dấu hai chấm.",
+    "- Gạch đầu dòng in thường (không in đậm).",
+    "| Cột 1 | Cột 2 |\n|---|---|\n| Giá trị 1 | Giá trị 2 |"
+  ],
+  "phu_luc": [
+    "PHỤ LỤC (tuỳ chọn — engine tự ngắt sang trang mới)"
+  ],
+  "noi_nhan": [
+    "- Như trên;",
+    "- Thường trực Đảng uỷ (để b/c);",
+    "- Lưu VPĐU."
+  ],
+  "tham_quyen": "T/M BAN THƯỜNG VỤ",
+  "chuc_vu": "BÍ THƯ",
+  "nguoi_ky": "Vũ Thị Thuỳ Trang"
+}
+```
+
+### 3. Quy tắc Thể thức Cứng trong Engine
+* **Khối `Kính gửi`:** Chỉ áp dụng cho **Công văn (`CV`)** và **Tờ trình (`TTr`)**. Engine tự động bỏ qua `kinh_gui` đối với tất cả các thể loại còn lại.
+* **Khối Footer:**
+  * `"Nơi nhận:"` cỡ **14pt, có gạch chân** (`underline=True`), danh sách bên dưới cỡ 12pt.
+  * Dòng Thẩm quyền (`tham_quyen` đậm, `chuc_vu` viết hoa không đậm) đều dùng cỡ **14pt**, cách **5 dòng 14pt**, họ tên người ký cỡ **14pt, đậm**.
+* **Cách gọi nhanh từ Python:**
+  ```python
+  import sys
+  sys.path.insert(0, "scripts")
+  from export_docx import export_party_document
+  out_path = export_party_document(data)  # Tự động đặt tên chuẩn và lưu đúng thư mục
+  ```
+
+
 

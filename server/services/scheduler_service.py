@@ -58,7 +58,9 @@ async def check_morning_reminders() -> int:
     active_tasks = db_service.get_tasks(limit=300)
     due_tasks = [
         t for t in active_tasks
-        if t.get("trang_thai") not in ["Hoàn thành"] and t.get("deadline_date") in [today_str, tomorrow_str]
+        if t.get("trang_thai") not in ["Hoàn thành"]
+        and t.get("deadline_date")
+        and t.get("deadline_date") in [today_str, tomorrow_str]
     ]
 
     if not due_tasks:
@@ -100,7 +102,9 @@ async def check_afternoon_overdue() -> int:
     active_tasks = db_service.get_tasks(limit=300)
     overdue_tasks = [
         t for t in active_tasks
-        if t.get("trang_thai") not in ["Hoàn thành"] and t.get("deadline_date") < today_str
+        if t.get("trang_thai") not in ["Hoàn thành"]
+        and t.get("deadline_date")
+        and t.get("deadline_date") < today_str
     ]
 
     if not overdue_tasks:

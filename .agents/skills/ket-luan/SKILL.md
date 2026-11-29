@@ -113,3 +113,42 @@ Trước khi xuất file hoặc bàn giao dự thảo Kết luận BCH, Chuyên 
 - [ ] 7. **In đậm chỉ mục:** Tiêu đề chỉ mục trước dấu hai chấm in đậm đồng bộ với số chỉ mục.
 - [ ] 8. **Đảng bộ cơ sở:** Không còn cấp huyện; cấp trên trực tiếp là Tỉnh uỷ Khánh Hoà.
 - [ ] 9. **Quy chuẩn đặt tên file Word (.docx):** Bắt buộc đặt tên tiếng Việt rút gọn súc tích: `KL [Hội nghị/Nội dung] [Cơ quan: ĐU].docx` (Ví dụ: `KL Hội nghị BCH lần 2 ĐU.docx`; Tỉnh uỷ ghi **TU**, Đảng uỷ ghi **ĐU**).
+
+---
+
+## V. MẪU JSON INPUT CHO `export_docx.py` (ĐỐI CHIẾU THỰC TẾ `36-KL/ĐU`)
+
+```json
+{
+  "doc_type": "KL",
+  "so_hieu": "Số        -KL/ĐU",
+  "dia_danh_ngay": "Công Hải, ngày   tháng   năm 2026",
+  "ten_loai": "KẾT LUẬN",
+  "trich_yeu": "HỘI NGHỊ BAN CHẤP HÀNH ĐẢNG BỘ XÃ LẦN THỨ 9\nkhoá I, nhiệm kỳ 2025 - 2030 (ngày 25/9/2026)",
+  "noi_dung": [
+    "Ngày 25/9/2026, Ban Chấp hành Đảng bộ xã tổ chức Hội nghị lần thứ 9 để đánh giá tình hình thực hiện nhiệm vụ 9 tháng; phương hướng nhiệm vụ 3 tháng cuối năm 2026 và cho ý kiến các nội dung thuộc thẩm quyền. Đồng chí Vũ Thị Thuỳ Trang - Bí thư Đảng uỷ xã chủ trì Hội nghị. Sau khi thông qua Tờ trình của Ban Thường vụ Đảng uỷ, Hội nghị đã tiến hành thảo luận và thống nhất kết luận một số nội dung sau:",
+    "**I. ĐÁNH GIÁ CHUNG**",
+    "Hội nghị thống nhất với dự thảo Báo cáo đánh giá tình hình thực hiện nhiệm vụ 9 tháng; phương hướng, nhiệm vụ trọng tâm 3 tháng cuối năm 2026. Giao Ban Thường vụ Đảng uỷ chỉ đạo Văn phòng Đảng uỷ chủ trì, phối hợp với các cơ quan liên quan tiếp thu đầy đủ ý kiến góp ý của Ban Chấp hành Đảng bộ xã để hoàn thiện dự thảo báo cáo, trình ký ban hành theo quy định.",
+    "**II. NHIỆM VỤ TRỌNG TÂM TRONG THỜI GIAN TỚI**",
+    "**1. Công tác xây dựng Đảng và hệ thống chính trị:**",
+    "- Tổ chức học tập, quán triệt đầy đủ các nghị quyết, chỉ thị của Trung ương, Tỉnh uỷ, Đảng uỷ xã; kịp thời tham mưu cụ thể hoá đảm bảo “rõ việc, rõ người, rõ tiến độ, rõ trách nhiệm và rõ kết quả”.",
+    "- Đổi mới và nâng cao chất lượng sinh hoạt chi bộ theo Chỉ thị 50-CT/TW gắn với chuyển đổi số; hoàn thành kiểm điểm, đánh giá, xếp loại chất lượng tổ chức đảng, đảng viên năm 2026 đúng quy định.",
+    "**2. Về kinh tế, xã hội, quốc phòng, an ninh:**",
+    "- Đẩy nhanh tiến độ giải ngân vốn đầu tư công, phấn đấu đạt 100% kế hoạch vốn năm 2026; duy trì đà tăng thu ngân sách bền vững.",
+    "- Chủ động phương án phòng chống thiên tai theo phương châm “4 tại chỗ”; bảo đảm an ninh trật tự, hoàn thành 100% chỉ tiêu tuyển quân năm 2027.",
+    "Ban Chấp hành Đảng bộ xã kêu gọi các cấp uỷ, chính quyền, Mặt trận Tổ quốc và các tổ chức chính trị - xã hội xã tăng cường đoàn kết, thống nhất, phát huy những kết quả đã đạt được, phấn đấu với quyết tâm và nỗ lực cao nhất hoàn thành vượt mức các chỉ tiêu, nhiệm vụ năm 2026; góp phần thực hiện thắng lợi Nghị quyết Đại hội đại biểu Đảng bộ xã lần thứ I, nhiệm kỳ 2025 - 2030./."
+  ],
+  "noi_nhan": [
+    "- Thường trực Tỉnh uỷ (để b/c);",
+    "- Các ban Đảng Tỉnh uỷ;",
+    "- Các đồng chí Đảng uỷ viên;",
+    "- HĐND, UBND, MTTQ xã;",
+    "- Các chi bộ trực thuộc;",
+    "- Lưu VPĐU."
+  ],
+  "tham_quyen": "T/M ĐẢNG UỶ",
+  "chuc_vu": "BÍ THƯ",
+  "nguoi_ky": "Vũ Thị Thuỳ Trang"
+}
+```
+

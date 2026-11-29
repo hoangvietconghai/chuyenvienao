@@ -35,20 +35,24 @@ description: >-
 
 ### 2. Ba nguyên tắc bất biến khi AI tương tác với Hệ thống thật
 - **Nguyên tắc môi trường mạng (Internet vs Intranet):** Trên môi trường Internet (`dhtn.dcs.vn`), hệ thống chỉ xử lý văn bản thông thường, hoàn toàn **KHÔNG CÓ VĂN BẢN MẬT**. Văn bản có độ mật ("Mật", "Tối mật") chỉ được hiển thị và xử lý khi người dùng truy cập từ mạng thông tin diện rộng chuyên dùng của Đảng có gắn thiết bị mã hoá của Ban Cơ yếu Chính phủ.
-- **Nguyên tắc "Human-in-the-Loop" (Con người quyết định):** Chuyên viên ảo đóng vai trò trợ lý kỹ thuật chuẩn bị dữ liệu, đọc trích xuất, phát hiện hạn xử lý, gợi ý bút phê và tự động điền form. AI **TUYỆT ĐỐI KHÔNG** tự ý bấm các nút xác nhận có tính pháp lý như: nút đỏ `[⏩ Chuyển văn bản]`, nút `[💾 Ghi lại]` ý kiến chỉ đạo, nút `[Hoàn thành]` hoặc `[Trả lại]`. Mọi thao tác gửi đi phải dừng lại để cán bộ kiểm tra và tự tay bấm nút.
+- **Nguyên tắc phân quyền thao tác trên ĐHTN (Chế độ B — Bán tự động có kiểm soát):**
+  + **Được phép tự động bấm `[➤ Chuyển văn bản]`** khi **chắc chắn 100%** theo đúng bộ quy tắc đã duyệt (ví dụ: chuyển nội bộ cho đúng chuyên viên phụ trách mảng cố định kèm bút phê chuẩn, hoặc bấm `[Hoàn thành]` sau khi đã chuyển chuyên viên theo dõi với văn bản phối hợp/nhận để biết).
+  + **Bắt buộc DỪNG LẠI (Human-in-the-Loop)** — chỉ điền sẵn form hoặc hỏi lại đồng chí khi: văn bản **không ghi hạn cụ thể**, văn bản quan trọng cần trình Bí thư/Thường trực, văn bản có độ Mật, hoặc chưa chắc chắn người/cơ quan chủ trì.
+  + **Tuyệt đối không** tự ý Ban hành, Ký số, Xoá hoặc Trả lại văn bản.
 - **Tuyệt đối không lưu mật khẩu:** AI hoạt động trên phiên làm việc (session) đã được cán bộ đăng nhập sẵn trên trình duyệt. Tuyệt đối không yêu cầu, không lưu trữ mã PIN, mật khẩu tài khoản hoặc thiết bị lưu khoá bí mật.
+- **Ưu tiên công cụ `agent-browser --cdp 9229` (Tiết kiệm 80–90% Token):** Khi cần thao tác nhiều bước trên ĐHTN hoặc quét danh sách văn bản số lượng lớn, ưu tiên kết nối CLI `agent-browser --cdp 9229` (qua cửa sổ Chrome khởi động từ `scripts/Mo_Chrome_DHTN_AI.bat`) để đọc cấu trúc tương tác (`snapshot -i`) và chạy vòng lặp Python tuần tự siêu nhẹ thay cho Browser Subagent nặng nề.
 - **Nguyên tắc Nhịp độ Thao tác Tự nhiên (Human-Paced Throttling — Chống quá tải & Giám sát ANM):** Theo Quy chế 07-QC/TW, hệ thống mạng của Đảng có giám sát lưu lượng truy cập tập trung. AI **TUYỆT ĐỐI KHÔNG** dùng công cụ bắn request hàng loạt, không chạy đa luồng song song, không thao tác quét quá nhanh. Khi cần đọc nhiều văn bản, bắt buộc chạy tuần tự **1 luồng duy nhất** với khoảng nghỉ tự nhiên từ **4–7 giây giữa mỗi văn bản** (tương đương nhịp đọc của con người), hoặc ưu tiên dùng tính năng `Xuất Excel` tích hợp sẵn của phần mềm.
 
 ### 3. Sơ đồ nhân sự & Luồng phân phối tại Văn phòng Đảng uỷ xã Công Hải
 - **Đầu mối tiếp nhận ban đầu:** Đồng chí Hồ Thị Thuý Nhi (Văn thư) tiếp nhận văn bản đến điện tử, vào sổ, gắn dấu đến điện tử $\rightarrow$ Chuyển cho Chánh Văn phòng (đồng chí Nguyễn Đăng Quang) hoặc chuyển trực tiếp cho Phó Chánh Văn phòng (đồng chí Ngô Hoàng Việt).
 - **Đầu mối phân phối & lãnh đạo:**
-  - Đồng chí Nguyễn Đăng Quang (Chánh Văn phòng) và đồng chí Ngô Hoàng Việt (Phó Chánh Văn phòng).
+  - Đồng chí Nguyễn Đăng Quang (Chánh Văn phòng) và đồng chí Ngô Hoàng Việt (Phó Chánh Văn phòng — **trực tiếp phụ trách toàn bộ mảng Chuyển đổi số, Đề án 06, Ban Chỉ đạo 57, CNTT**, không giao cho chuyên viên khác).
   - Phân công giao việc cho các chuyên viên Văn phòng Đảng uỷ:
     + **Katơr Vế:** Theo dõi, tham mưu mảng **Xây dựng Đảng, Mặt trận đoàn thể, kiểm tra giám sát, công tác chi bộ** (đầu mối theo dõi/tham mưu giao việc cho *Ban Xây dựng Đảng, Uỷ ban MTTQ Việt Nam xã, Uỷ ban Kiểm tra Đảng uỷ xã*).
     + **Mai Thị Thuỷ:** Theo dõi, tham mưu mảng **Kinh tế - Xã hội, nội chính, phòng chống tham nhũng, lãng phí, tiêu cực** (đầu mối theo dõi/tham mưu giao việc cho *UBND xã, Uỷ ban Kiểm tra Đảng uỷ xã*).
-    + **Lê Thị Bích Thuỷ:** Theo dõi, tham mưu mảng **Tài chính Đảng, kế toán, chuyển đổi số, công nghệ thông tin**.
+    + **Lê Thị Bích Thuỷ:** Theo dõi, tham mưu mảng **Tài chính Đảng, kế toán**.
     + **Hồ Thị Thuý Nhi:** Văn thư cơ quan (tiếp nhận văn bản đến, vào sổ, cấp số phát hành văn bản đi, lưu trữ).
-  - Phân công giao việc cho các cơ quan chuyên trách tham mưu: **Ban Xây dựng Đảng xã**, **Cơ quan Uỷ ban Kiểm tra Đảng uỷ xã**.
+  - Phân công giao việc cho các cơ quan chuyên trách tham mưu: **Ban Xây dựng Đảng xã** (Trưởng ban: **Phạm Cao Thuận**), **Cơ quan Uỷ ban Kiểm tra Đảng uỷ xã**.
 - **Đặc thù khối Chính quyền (UBND xã) và Mặt trận (MTTQ xã):** Hệ thống phần mềm ĐHTN của Đảng **không tạo nhiệm vụ trực tiếp** sang khối chính quyền và mặt trận. Do đó, đối với các chỉ đạo của cấp trên cần UBND xã hoặc Mặt trận tổ chức thực hiện, Văn phòng Đảng uỷ bắt buộc phải **ban hành Công văn giao việc (-CV/ĐU)** của Đảng uỷ xã gửi sang.
 
 ---
@@ -109,6 +113,27 @@ Hệ thống nâng cấp thiết kế chia thành 2 nửa màn hình song song:
     4. `[📝 Tạo dự thảo]` (Nút trắng viền xám - **Nút mới nâng cấp** giúp nhảy nhanh sang soạn thảo văn bản đi trả lời).
     5. `[➤ Chuyển văn bản]` (**NÚT MÀU ĐỎ THẮM NỔI BẬT NHẤT** - Nút hành động chính).
 
+### 3. Phân hệ "Theo dõi văn bản đến đơn vị" & Giám sát "Văn bản đến Đảng uỷ" (Tầng Quản trị Toàn diện)
+Menu `VĂN BẢN ĐẾN` trên Sidebar gồm **6 mục con**: `Văn bản chờ xử lý`, `Văn bản đã xử lý`, `Văn bản bị trả lại`, `Văn bản nhận để biết`, `Tra cứu văn bản đến tôi`, và **`Theo dõi văn bản đến đơn vị`**.
+- **Ý nghĩa kiến trúc (Phân biệt 2 tầng dữ liệu):**
+  - *Tầng 1 (`Văn bản chờ xử lý`):* Chỉ hiển thị hộp thư cá nhân đã được chuyển tới tài khoản `Ngô Hoàng Việt`.
+  - *Tầng 2 (`Theo dõi văn bản đến đơn vị`):* Là trung tâm giám sát toàn cục, cho phép đồng chí Phó Chánh Văn phòng (quyền lãnh đạo/quản trị) xem **toàn bộ văn bản đến của cả Đảng uỷ xã và các cơ quan trực thuộc**, kể cả các văn bản chưa chuyển cho cá nhân đồng chí hoặc đang xử lý ở các Ban/chuyên viên khác.
+- **Dropdown Chọn Đơn vị (7 đơn vị):**
+  1. **`Đảng ủy Xã Công Hải`** *(Chế độ xem **Văn bản đến Đảng uỷ** — quản lý toàn bộ Sổ văn bản đến cấp Đảng uỷ xã, VD: Sổ VB đến Đảng uỷ năm 2026, Sổ 2025, Sổ Mật 2025)*.
+  2. `Văn phòng Đảng ủy xã Công Hải` *(mặc định theo đơn vị tài khoản)*.
+  3. `Ủy ban Mặt trận tổ quốc xã Công Hải`.
+  4. `Đảng uỷ các cơ quan Đảng`.
+  5. `Đảng uỷ UBND xã`.
+  6. `Ban Xây dựng Đảng xã Công Hải`.
+  7. `Cơ quan Ủy ban Kiểm tra xã Công Hải`.
+- **Hai chế độ Radio thống kê & điều hành:**
+  1. **Radio `Thống kê văn bản đơn vị`:**
+     - Hỗ trợ 2 kiểu xem: `Hiển thị dạng cây` (lọc theo từng *Sổ văn bản đến* ở cột trái) và `Hiển thị dạng danh sách` (bảng **11 cột**: *STT, Thao tác [Biểu đồ xử lý, Chuyển văn bản], Đơn vị ban hành, Số ký hiệu, Trích yếu [CT], Độ mật, Trạng thái, Ngày văn bản, Thời gian nhận, Hạn xử lý, File văn bản*).
+     - Tích hợp `Tìm kiếm nâng cao` (17 tiêu chí lọc: Số ký hiệu, Ngày văn bản, Ngày đến bắt buộc, Sổ văn bản, Hạn xử lý, Thể loại, Độ khẩn, Người ký, Người chuyển, Độ mật, Loại xử lý, Trích yếu, Trạng thái công khai, Đơn vị ban hành...) kèm nút **`Xuất báo cáo`** (tải Excel).
+  2. **Radio `Thống kê văn bản theo cá nhân`:**
+     - Liệt kê bảng tiến độ của toàn bộ cán bộ thuộc đơn vị đang chọn (**29 cá nhân** khi chọn *Đảng ủy Xã Công Hải*; **7 cá nhân** khi chọn *Văn phòng Đảng ủy*), gồm các cột: *Tổng số văn bản, Chưa hoàn thành quá hạn, Đang xử lý, Hoàn thành quá hạn, Hoàn thành đúng hạn*.
+     - Click vào dấu `+` hoặc tên từng cán bộ (ví dụ *Katơr Vế, Mai Thị Thuỷ, Lê Thị Bích Thuỷ, Hồ Thị Thuý Nhi* hoặc các lãnh đạo) sẽ mở rộng bảng con (inline sub-table) hiển thị chi tiết toàn bộ các văn bản cá nhân đó đang thụ lý kèm nút xem `Biểu đồ xử lý` và `Chuyển văn bản`.
+
 ---
 
 ## PHẦN III. QUY TRÌNH 5 BƯỚC THAO TÁC CỦA CHUYÊN VIÊN ẢO (ACTIONABLE PLAYBOOK)
@@ -130,12 +155,14 @@ flowchart TD
     Step4C --> Step5
 ```
 
-### Bước 1: Quét danh sách "Văn bản chờ xử lý" & Thu thập dữ liệu
-1. **Truy cập:** Mở tab `Văn bản chờ xử lý` (từ Dashboard click widget `Chờ xử lý` hoặc Menu Sidebar `Văn bản đến >> Văn bản chờ xử lý`).
+### Bước 1: Quét danh sách "Văn bản chờ xử lý" & Đọc PDF toàn văn
+> **Lệnh nhanh 1 bước (Ưu tiên dùng hằng ngày):** Chạy `python scripts/dhtn_scan_new.py` (kết nối `--cdp 9229`, quét bảng `Văn bản chờ xử lý`, mở modal bằng polling động, trích `Table 0` & `nvCount`, và đọc toàn văn PDF đính kèm).
+
+1. **Phạm vi & Tần suất:** Chỉ cần quét mục **`Văn bản chờ xử lý`** của cá nhân Phó Chánh Văn phòng (kiểm tra thường xuyên hàng giờ). Không cần quét mặc định `Theo dõi văn bản đến đơn vị` trừ khi có lệnh tra cứu đột xuất.
 2. **Thu thập dữ liệu từng dòng:**
    - Đọc Số ký hiệu (Cột 5), Đơn vị ban hành (Cột 4), Trích yếu (Cột 6), Thời gian nhận (Cột 11), Ý kiến chuyển (Cột 12).
    - Kiểm tra trạng thái màu sắc: Nếu dòng chữ đỏ là `Văn bản quá hạn` (Ưu tiên P0); nếu chữ đen in đậm là `Văn bản chưa đọc`; nếu chữ xám là `Văn bản đã đọc`.
-3. **Tải file đính kèm:** Click icon download tại Cột 13 (`File văn bản`) hoặc click mở chi tiết văn bản để đọc tệp PDF nhúng ở nửa màn hình bên phải.
+3. **Đọc PDF toàn văn (Bắt buộc với TẤT CẢ văn bản đến mới):** Tự động tải/đọc file PDF đính kèm tại Cột 13 (`File văn bản`) hoặc khung PDF.js bên phải cửa sổ chi tiết để không bỏ sót bất kỳ chỉ tiêu hay mốc hạn ẩn nào bên trong.
 
 ### Bước 2: Giải mã "Biểu đồ xử lý" (Xác định chính xác vai trò từng người nhận)
 > **Nguyên tắc đối soát chéo:** Vì Cột 12 (`Ý kiến chuyển`) là chuỗi text dùng chung cho tất cả người nhận trong cùng một đợt chuyển (ví dụ cùng ghi *"Trình TTĐU biết; VP cập nhật, lưu hồ sơ"* cho cả Bí thư, Phó Bí thư và Phó CVP), AI **BẮT BUỘC** phải mở `Biểu đồ xử lý` để biết đích xác người chuyển muốn đồng chí Ngô Hoàng Việt làm gì.
@@ -157,31 +184,53 @@ flowchart TD
 1. **Thao tác:** Trong cửa sổ *Thông tin chi tiết văn bản*, cuộn chuột ở khung bên trái xuống dưới mục *Danh sách trình duyệt* để tìm tiêu đề **`Danh sách nhiệm vụ đơn vị (X)`**.
 2. **Đánh giá trạng thái:**
    - **Trường hợp (X) = 0 (`Danh sách nhiệm vụ đơn vị (0)`):**
-     - Văn bản này **CHƯA ĐƯỢC GIAO NHIỆM VỤ**.
-     - AI đánh giá nội dung: Nếu văn bản chứa nhiệm vụ cần triển khai $\rightarrow$ Đưa vào diện đề xuất Lãnh đạo giao việc hoặc tạo nhiệm vụ mới.
+     - Văn bản này **CHƯA ĐƯỢC GIAO NHIỆM VỤ TRÊN HỆ THỐNG**.
+     - **BẮT BUỘC thực hiện tiếp Bước 3.5 (Đối soát chéo Văn bản đi)** trước khi kết luận chưa xử lý.
    - **Trường hợp (X) > 0 (`Danh sách nhiệm vụ đơn vị (>0)`):**
      - Văn bản này **ĐÃ ĐƯỢC GIAO NHIỆM VỤ THÀNH CÔNG**.
      - AI đọc 7 cột trong bảng: `Tên nhiệm vụ`, `Đơn vị chủ trì`, `Ngày bắt đầu`, `Ngày hoàn thành`, `Kết quả thực hiện`, `Trạng thái`.
      - Tự động trích xuất deadline hoàn thành để đưa vào danh mục theo dõi tiến độ.
 
-### Bước 4: Thao tác tự động hoá Pop-up "Chuyển văn bản" (Giao việc linh hoạt)
-Khi đồng chí Phó Chánh Văn phòng yêu cầu chuyển giao văn bản cho chuyên viên hoặc đơn vị:
-1. **Mở Pop-up:** Click nút đỏ `[➤ Chuyển văn bản]` ở góc dưới cùng bên phải cửa sổ chi tiết.
-2. **Điền thông tin linh hoạt theo ngữ cảnh thực tế:**
-   - **Ô `Ý kiến chuyển (2000)`:** AI đọc toàn văn văn bản đến, nắm bắt yêu cầu cốt lõi và **linh hoạt** soạn bút phê chỉ đạo phù hợp với từng tình huống thực tế (không áp đặt khuôn mẫu cứng). Có thể tham khảo cấu trúc ngắn gọn:
-     `Giao đ/c [Tên chuyên viên] chủ trì nghiên cứu, tham mưu [hướng xử lý phù hợp với nội dung văn bản]; báo cáo lãnh đạo VP trước ngày [dd/mm/yyyy].`
-   - **Ô `Hạn xử lý`:** Chọn ngày deadline qua datepicker phù hợp với độ khẩn và thời hạn quy định trong văn bản gốc.
-   - **Mục `Danh sách cá nhân`:** Dựa trên bản đồ lĩnh vực phụ trách tham khảo (có thể điều chỉnh linh hoạt theo chỉ đạo thực tế của đồng chí Phó CVP):
-     - Đ/c **Katơr Vế**: Thường theo dõi mảng Xây dựng Đảng, Mặt trận đoàn thể, kiểm tra giám sát, công tác chi bộ (*Ban Xây dựng Đảng, Uỷ ban MTTQ Việt Nam xã, UBKT Đảng uỷ xã*).
-     - Đ/c **Mai Thị Thuỷ**: Thường theo dõi mảng Kinh tế - Xã hội, nội chính, phòng chống tham nhũng, lãng phí, tiêu cực (*UBND xã, UBKT Đảng uỷ xã*).
-     - Đ/c **Lê Thị Bích Thuỷ**: Thường theo dõi mảng Tài chính Đảng, kế toán, chuyển đổi số, công nghệ thông tin.
-     - Đ/c **Hồ Thị Thuý Nhi**: Văn thư, lưu trữ, tiếp nhận và phát hành văn bản.
-   - **Tùy chọn `☑️ Gửi tin nhắn thông báo`:** Luôn giữ trạng thái tích chọn để hệ thống gửi thông báo tới điện thoại cán bộ.
-3. **QUY TẮC AN TOÀN HUMAN-IN-THE-LOOP (DỪNG CHỜ):**
-   - AI điền xong toàn bộ form và **DỪNG LẠI NGAY LẬP TỨC**.
-   - Báo cáo đồng chí Phó CVP qua khung chat:
-     *"Đã nạp sẵn ý kiến chuyển giao việc cho đ/c [Tên chuyên viên] với hạn chót [dd/mm/yyyy]. Kính mời đồng chí kiểm tra trên màn hình và tự tay bấm nút đỏ [Chuyển văn bản] để phê duyệt."*
-   - Tuyệt đối không tự kích hoạt sự kiện click của nút đỏ `Chuyển văn bản`.
+### Bước 3.5: Đối soát chéo phân hệ "Văn bản đi" (Tránh giao việc / soạn thảo trùng)
+> **Kích hoạt Skill liên kết:** [xu-ly-van-ban-di](../xu-ly-van-ban-di/SKILL.md) khi `Danh sách nhiệm vụ đơn vị (0)`.
+
+1. **Nguyên lý:** Nhiều văn bản đến dù chưa tạo nhiệm vụ trên ĐHTN nhưng thực tế đã được tham mưu ban hành văn bản đi thực hiện hoặc trả lời (`-CV/ĐU`, `-KH/ĐU`, `-BC/ĐU`...).
+2. **Phương pháp đối soát nhanh (Batch Export + Từ khoá ngắn 3 tầng):**
+   - Vào `VĂN BẢN ĐI >> Theo dõi văn bản đi` $\rightarrow$ chọn đơn vị **`Đảng ủy Xã Công Hải`** $\rightarrow$ mở `Tìm kiếm nâng cao`, đặt `Ngày tạo từ` (ví dụ `01/10/2026` đến hiện tại) $\rightarrow$ bấm **`Xuất báo cáo`** (`.xls`) để đối soát hàng loạt offline.
+   - Lọc theo 3 tầng: **(1)** `Ngày tạo VB đi >= Ngày nhận VB đến`; **(2)** Khớp số hiệu văn bản gốc; **(3)** Khớp **2–3 từ khoá ngắn đặc thù** (2–4 từ, bỏ từ chung chung vì trích yếu VB đi thường viết tuỳ tiện).
+3. **Ra quyết định:**
+   - **Nếu đã có văn bản đi ban hành đúng căn cứ:** Không giao việc lại, không soạn dự thảo trùng; ghi nhận `[Số hiệu VB đi] ngày [dd/mm/yyyy]` và đề xuất bấm **`[Hoàn thành]`** (hoặc chuyển chuyên viên theo dõi nếu VB đi vừa ban hành là công văn giao UBND xã/Ban XDĐ).
+   - **Nếu chưa có văn bản đi:** Chuyển sang **Bước 4** để phân luồng giao việc.
+
+### Bước 4: Quy tắc Phân loại, Giao việc & Thao tác Pop-up "Chuyển văn bản"
+Áp dụng thống nhất **Bộ Quy tắc Nghiệp vụ Chuẩn** của Văn phòng Đảng uỷ xã Công Hải:
+
+1. **Phân loại theo luồng gửi & loại văn bản:**
+   - **Văn thư `Hồ Thị Thuý Nhi` chuyển thẳng (khi đ/c `Nguyễn Đăng Quang` đi vắng):** Trình **Bí thư Đảng uỷ xem để biết** và **giao việc thẳng cho chuyên viên VPĐU** phụ trách mảng tương ứng.
+   - **Văn bản đã có ý kiến chuyển của Chánh VP `Nguyễn Đăng Quang`:** Chuyển tiếp cho chuyên viên VPĐU tham mưu/theo dõi; với việc khó/quan trọng thì Phó Chánh VP **trực tiếp soạn thảo văn bản tham mưu** (`-CV/ĐU`, `-KH/ĐU`, `-BC/ĐU`).
+   - **Văn bản của Đảng uỷ ban hành (`-CV/ĐU`, `-KH/ĐU`, `-TB/ĐU`, `-BC/ĐU`...) chuyển vào hàng chờ:** **KHÔNG cần đối soát lại `Theo dõi văn bản đi`**. Đọc kỹ nội dung xem có chỉ đạo xây dựng văn bản mới hoặc có thời hạn báo cáo/thực hiện không: nếu có $\rightarrow$ **bắt buộc ghi vào `so_nhiem_vu`** để theo dõi và nhắc nhở đến hạn (kể cả khi Chánh VP đã giao chuyên viên như Katơr Vế, Phó CVP vẫn phải theo dõi qua sổ nhiệm vụ); nếu không có hạn/chỉ đạo mới $\rightarrow$ bấm **`[Hoàn thành]`**.
+   - **Văn bản mảng Chuyển đổi số (CĐS, Đề án 06, BCĐ 57):** Do chính đồng chí Ngô Hoàng Việt trực tiếp phụ trách (không giao chuyên viên khác). Khi gặp văn bản CĐS cần xử lý, AI tự động đọc PDF toàn văn, phân tích chi tiết nhiệm vụ và **hỏi lại đồng chí cần làm gì**.
+   - **Văn bản Phối hợp / Nhận để biết (luồng xanh lá):** Nếu có liên quan thì chuyển chuyên viên theo dõi và bấm **Hoàn thành**.
+   - **Chuyển đích danh lãnh đạo Ban XDĐ:** Với văn bản cần Ban XDĐ chủ trì/phối hợp (như công văn Tỉnh uỷ giao mảng tuyên giáo/tổ chức), có thể bấm `Chuyển văn bản` $\rightarrow$ `Danh sách cá nhân` $\rightarrow$ chọn **Chủ trì: `Phạm Cao Thuận`** (Trưởng Ban Xây dựng Đảng).
+   - **Phân định cấp độ xử lý:**
+     + *Công văn chỉ đạo chung chung, không chuyên môn sâu* (ứng phó mưa bão, tăng cường giải ngân vốn đầu tư công, cải cách hành chính...) $\rightarrow$ **giao chuyên viên xử lý luôn**.
+     + *Kế hoạch, Nghị quyết, Chỉ thị... quy mô lớn, chuyên môn sâu* $\rightarrow$ **tham mưu văn bản giao phòng/cơ quan chuyên môn**; nếu có nhiều đầu việc liên quan cả khối Đảng & Chính quyền thì **tách thành từng nhiệm vụ riêng cho từng cơ quan chủ trì** (`UBND xã` chủ trì mảng chính quyền; `Ban XDĐ` / `UBKT` / `MTTQ` chủ trì mảng Đảng/đoàn thể).
+
+2. **Quy tắc Thời hạn (Deadline) & Sổ nhiệm vụ (`so_nhiem_vu`):**
+   - **Hạn nội bộ:** Đặt sớm hơn hạn cấp trên **2 đến 3 ngày** để kịp tổng hợp, trình ký.
+   - **Văn bản không ghi hạn cụ thể:** **Hỏi lại đồng chí Phó CVP** theo từng công việc cụ thể, tuyệt đối không tự suy đoán hạn.
+   - **Chức năng "Giao nhiệm vụ" trên ĐHTN:** Chỉ dùng để tạo mục trong *Danh sách nhiệm vụ đơn vị* đối với những việc **có hạn báo cáo cụ thể hoặc cần đôn đốc tiến độ** (dùng để theo dõi các cá nhân/đơn vị khối Đảng).
+   - **Sổ nhiệm vụ (`so_nhiem_vu`):** Độc lập với ĐHTN, chỉ dùng để theo dõi tiến độ **các công việc lớn của UBND xã**; chỉ đánh dấu `Hoàn thành` khi UBND xã nộp xong báo cáo/sản phẩm cuối cùng. Lịch nhắc việc tự động qua Zalo (sáng `07h30–08h00`, chiều `16h30`) gửi cho đồng chí Phó CVP + chuyên viên VPĐU; tự động sinh lịch nhắc định kỳ (Báo cáo tuần thứ Sáu, BCĐ 57 ngày 23–25).
+
+3. **Thao tác điền Pop-up "Chuyển văn bản":**
+   - **Mở Pop-up:** Click nút đỏ `[➤ Chuyển văn bản]` ở góc dưới cùng bên phải cửa sổ chi tiết.
+   - **⚠️ QUY TẮC BẮT BUỘC — Xoá mẫu ý kiến có sẵn trước khi nhập:** Khi mở Pop-up `Chuyển văn bản`, ô `Ý kiến chuyển` luôn được tài khoản của đồng chí Phó CVP điền sẵn câu mẫu: *"Trình đồng chí Bí thư xem xét; Văn phòng lưu, theo dõi."* Khi AI xử lý văn bản, **BẮT BUỘC phải xoá sạch hoàn toàn câu mẫu này (`Ctrl+A` $\rightarrow$ `Delete` hoặc `clear()`) trước khi nhập bút phê mới**, tuyệt đối không để sót lại hoặc nối tiếp vào câu mẫu cũ.
+   - **Ô `Ý kiến chuyển (2000)` (Mẫu chuẩn):**
+     `"Giao đ/c [Tên] tham mưu văn bản giao UBND/cơ quan liên quan triển khai thực hiện, hoàn thành trước ngày [dd/mm/yyyy]."` (hoặc điều chỉnh ngắn gọn theo tính chất từng việc).
+   - **Ô `Hạn xử lý`:** Chọn ngày hạn nội bộ (sớm hơn hạn cấp trên 2–3 ngày).
+   - **Mục `Danh sách cá nhân`:** Chọn đúng chuyên viên theo mảng cố định (`Katơr Vế`, `Mai Thị Thuỷ`, `Lê Thị Bích Thuỷ`, `Hồ Thị Thuý Nhi`).
+   - **Tùy chọn `☑️ Gửi tin nhắn thông báo`:** Luôn giữ tích chọn.
+   - **Xác nhận:** Nếu thuộc trường hợp chắc chắn 100% theo quy tắc trên thì có thể bấm `[Chuyển văn bản]`; nếu chưa chắc chắn hoặc thiếu hạn cụ thể thì **DỪNG LẠI** để đồng chí kiểm tra và bấm tay.
 
 ### Bước 5: Kích hoạt chuyển giao sang Skill Soạn thảo Công văn giao việc (`-CV/ĐU`)
 > **Nguyên tắc bất biến (1 Văn bản đến $\rightarrow$ 1 Công văn giao việc duy nhất):** Một văn bản chỉ đạo của cấp trên (Tỉnh uỷ, các Ban Đảng tỉnh...) khi cần cụ thể hoá bằng văn bản giao việc thì chỉ sinh ra **DUY NHẤT 01 Công văn giao việc (`-CV/ĐU`)** của Thường trực/Ban Thường vụ Đảng uỷ, tuyệt đối không tách lẻ thành nhiều công văn riêng rẽ cho từng cơ quan.
@@ -193,6 +242,15 @@ Khi đồng chí Phó Chánh Văn phòng yêu cầu chuyển giao văn bản cho
    - Chia các gạch đầu dòng giao rõ nhiệm vụ và hạn trình cho từng cơ quan ngay trong cùng một công văn (học theo mẫu thực tế đã ban hành của Đảng uỷ xã: `786-CV/ĐU`, `791-CV/ĐU`, `794-CV/ĐU`).
 3. **Sinh tệp dự thảo:**
    - Gọi skill **`cong-van`** để xuất tệp Word lưu tại `van_ban_du_thao/2026/Cong_van/CV giao viec [Trich yeu rut gon].docx` đúng chuẩn thể thức Hướng dẫn số 05-HD/VPTW.
+
+### Bước 6: Giám sát & Điều phối Toàn Đảng uỷ qua "Theo dõi văn bản đến đơn vị"
+Khi đồng chí Phó Chánh Văn phòng cần **tra cứu văn bản toàn Đảng uỷ** (những văn bản không chuyển trực tiếp cho cá nhân đồng chí) hoặc **kiểm tra, đôn đốc tiến độ của chuyên viên/các Ban**:
+1. **Truy cập Tầng 2:** Mở Menu Sidebar `Văn bản đến >> Theo dõi văn bản đến đơn vị`.
+2. **Chọn phạm vi đơn vị:**
+   - Chọn **`Đảng ủy Xã Công Hải`** tại dropdown để xem toàn bộ **Văn bản đến Đảng uỷ** (hoặc chọn `Văn phòng Đảng ủy xã Công Hải` / `Ban Xây dựng Đảng` / `Cơ quan UBKT`...).
+3. **Hai tác vụ giám sát cốt lõi:**
+   - *Kiểm tra theo Sổ văn bản & Tra cứu toàn cục:* Bật `Thống kê văn bản đơn vị` + `Hiển thị dạng cây` để lọc theo `SỔ VĂN BẢN ĐẾN ĐẢNG ỦY NĂM 2026`, dùng `Tìm kiếm nâng cao` tìm theo số hiệu/trích yếu/trạng thái hoặc bấm `Xuất báo cáo` ra Excel.
+   - *Giám sát quá hạn theo từng cán bộ/chuyên viên:* Chuyển sang radio `Thống kê văn bản theo cá nhân`, lọc các dòng có cột `Chưa hoàn thành quá hạn > 0` hoặc bấm `+` vào tên chuyên viên (*Katơr Vế, Mai Thị Thuỷ, Lê Thị Bích Thuỷ, Hồ Thị Thuý Nhi*) để kiểm tra văn bản đang kẹt. Nếu cần điều phối lại, sử dụng icon `Biểu đồ xử lý` / `Chuyển văn bản` trên dòng (vẫn tuân thủ Human-in-the-Loop, dừng chờ đồng chí xác nhận).
 
 ---
 
@@ -252,3 +310,42 @@ Kính báo đồng chí xem xét, chỉ đạo!
 Nhằm phục vụ đồng chí Phó Chánh Văn phòng trong việc **rèn luyện, nâng cao năng lực cho đội ngũ chuyên viên Văn phòng Đảng uỷ (Katơr Vế, Mai Thị Thuỷ, Lê Thị Bích Thuỷ)**:
 - Đối với mỗi văn bản đến quan trọng được giao cho chuyên viên nghiên cứu, Chuyên viên ảo sẽ **chủ động lập 01 Bản tham mưu độc lập song song** (Đề cương tóm tắt + Các vấn đề trọng tâm cần lưu ý + Dự thảo văn bản mẫu).
 - Bản tham mưu này gửi riêng cho đồng chí Phó Chánh Văn phòng để đồng chí dùng làm **thước đo đối chiếu, phản biện và chỉnh sửa** khi các chuyên viên nộp sản phẩm dự thảo lên, bảo đảm chất lượng tham mưu của Văn phòng Đảng uỷ xã Công Hải luôn đạt chuẩn mực chính trị cao nhất.
+
+---
+
+## PHẦN VII. QUY TẮC KỸ THUẬT THỰC CHIẾN TRÊN ZK FRAMEWORK (`dhtn.dcs.vn`) & TIẾT KIỆM TOKEN
+
+*(Đúc kết từ vận hành thực tế trên `agent-browser --cdp 9229` để các phiên hội thoại sau không phải dò lại DOM và không phát sinh hành vi giống bot):*
+
+1. **Giữ nhịp thao tác người thật, chống dấu hiệu bot:**
+   - Chỉ thao tác **đúng 1 văn bản mỗi lần** theo chỉ đạo của cán bộ; giữ khoảng nghỉ tự nhiên (3–6 giây) giữa các bước mở chi tiết, xem PDF, kiểm tra `Biểu đồ xử lý`, đóng modal.
+   - Không chạy script quét hoặc bấm dây chuyền hàng loạt với tốc độ mili-giây; ưu tiên tương tác click/nhập thực tế qua CDP thay vì bắn event JS giả lập liên tiếp.
+2. **Tránh `snapshot -i` toàn trang `main.zul` để tiết kiệm token:**
+   - Lệnh `snapshot -i -c` trên `main.zul` trả về khoảng ~47 KB mỗi lần, rất tốn context. Chỉ truy vấn đúng vùng bảng danh sách hoặc modal đang mở.
+3. **Mở modal chi tiết văn bản ổn định:**
+   - Lưu ý `scripts/dhtn_scan_new.py` có thể gặp `MODAL_TIMEOUT`. Khi xử lý từng văn bản trên tab `Văn bản chờ xử lý`, tìm phần tử `a, span` có `textContent.trim() === '<Số ký hiệu>'` để click mở và chờ ~2 giây cho modal tải đầy đủ.
+4. **Đóng modal `Biểu đồ xử lý`:**
+   - Nút `.z-window-close` trên modal `Biểu đồ xử lý` không đóng ổn định; dùng phím `Escape` (`agent-browser --cdp 9229 press Escape`).
+5. **Thao tác nút `Hoàn thành`:**
+   - Trong DOM của modal chi tiết có nút `Hoàn thành phát hành` (bị ẩn) đứng trước nút `Hoàn thành` thật. Luôn kiểm tra nút đang hiển thị (`offsetParent !== null`) và khớp chính xác `textContent.trim() === 'Hoàn thành'`.
+   - Sau khi bấm sẽ mở modal xác nhận `Hoàn thành xử lý văn bản` $\rightarrow$ điền lý do vào `textarea` rồi mới bấm `Hoàn thành`.
+6. **Thao tác pop-up `Chuyển văn bản`:**
+   - Ô `Ý kiến chuyển` (`textarea`) luôn có sẵn nội dung mặc định `"Trình đồng chí Bí thư xem xét; Văn phòng lưu, theo dõi"` $\rightarrow$ **bắt buộc xoá sạch** trước khi nhập chỉ đạo mới và hạn xử lý.
+   - Danh sách chọn cá nhân sử dụng `z-bandbox` (`input[placeholder="Chọn cá nhân"]`, `.z-bandbox-btn`). Trong popup `.z-bandbox-pp`, mỗi dòng `tr.z-listitem` có 3 checkbox theo thứ tự cột: `[0] = Chủ trì`, `[1] = Phối hợp`, `[2] = Nhận để biết`.
+   - **Bắt buộc click thật qua CDP** (`agent-browser --cdp 9229 click "#<checkbox_id>"`) vào từng checkbox rồi bấm nút **`Ghi lại`** ở cuối `.z-bandbox-pp` để cập nhật đúng `Danh sách cá nhân (X)` (tránh dùng JS `.click()` hoặc `zk.Widget.$()`).
+7. **Quy tắc truyền lệnh PowerShell với `agent-browser`:**
+   - Không đặt `$(...)` trong chuỗi ngoặc kép (PowerShell sẽ hiểu là subexpression) và không truyền `@e...` thiếu ngoặc đơn (PowerShell hiểu là splat operator).
+   - Khi cần truyền đoạn JS có ký tự đặc biệt hoặc tiếng Việt qua PowerShell, dùng `here-string` (`@' ... '@`) với `\uXXXX`, mã hoá Base64 và chạy qua `eval(atob('...'))`.
+
+---
+
+## PHẦN VIII. QUY TRÌNH KẾT NỐI NGƯỢC SANG SOẠN THẢO CÔNG VĂN GIAO VIỆC (`-CV/ĐU`)
+
+Khi xử lý văn bản đến của Tỉnh uỷ hoặc UBND tỉnh có nhiệm vụ giao cho UBND xã / Uỷ ban MTTQ / các tổ chức chính trị - xã hội (không nằm trên hệ thống ĐHTN Đảng), ngay sau khi cán bộ chốt phương án giao việc, AI thực hiện pipeline khép kín sau:
+1. **Trích xuất dữ liệu đầu vào từ VB đến:** Số hiệu, ngày ban hành, cơ quan ban hành, trích yếu, các đầu việc và hạn xử lý (`dd/mm/yyyy`) đã bóc tách từ PDF ở Bước 1.
+2. **Kích hoạt skill [cong-van](../cong-van/SKILL.md) + [quy-chuan-nen-tang](../quy-chuan-nen-tang/SKILL.md):**
+   - Lập JSON với `"doc_type": "CV"`, `"kinh_gui": [...]` (chỉ định đúng cơ quan chủ trì/phối hợp), `"trich_yeu"` không có `"V/v"`, `"tham_quyen": "T/M BAN THƯỜNG VỤ"` (hoặc `"T/L BAN THƯỜNG VỤ"` nếu VPĐU thừa lệnh truyền đạt).
+   - Tính toán thời hạn trả kết quả theo kịch bản $\Delta D$ trong skill `cong-van`.
+3. **Xuất file `.docx` tự động:** Gọi `export_party_document(data)` từ `scripts/export_docx.py` $\rightarrow$ tự động lưu tại `van_ban_du_thao/[Năm]/Cong_van/CV ... .docx`.
+4. **Chuyển tiếp sang `xu-ly-van-ban-di` (nếu cán bộ yêu cầu trình ký):** Sử dụng đường dẫn file `.docx` vừa xuất để thực hiện quy trình upload dự thảo lên ĐHTN.
+

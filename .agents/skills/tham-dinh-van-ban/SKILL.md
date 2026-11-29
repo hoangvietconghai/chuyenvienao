@@ -178,3 +178,18 @@ Tên tệp Word Báo cáo Thẩm định xuất ra thư mục `van_ban_du_thao/[
   * `BC thẩm định Đề án sắp xếp cán bộ ĐU.docx`
   * `BC thẩm định NQ phát triển KTXH 2026 ĐU.docx`
 - **Lưu ý bắt buộc:** Cấp Tỉnh uỷ ghi **`TU`**, cấp Đảng uỷ xã ghi **`ĐU`**, Văn phòng ghi **`VPĐU`**.
+
+---
+
+## VIII. DANH MỤC LỖI THỂ THỨC THƯỜNG GẶP KHI THẨM ĐỊNH (CHECKLIST RÀ SOÁT NHANH)
+
+Khi thực hiện **Tầng 1 (Thể thức văn bản)**, rà soát ưu tiên 8 lỗi phổ biến sau:
+1. **Lỗi cấp huyện cũ:** Xuất hiện "Huyện uỷ", "UBND huyện Thuận Bắc", "phòng chuyên môn cấp huyện" → ghi ngắn gọn **"không còn cấp huyện nữa"** (theo AGENTS.md).
+2. **Lỗi "V/v" trong Trích yếu Công văn:** Công văn Đảng **tuyệt đối không dùng chữ "V/v"** đầu trích yếu.
+3. **Lỗi chính tả khối Đảng:** Dùng sai dấu `òa, ủy, úy` thay vì **`oà, uỷ, uý`** (`Đảng ủy` → `Đảng uỷ`, `Ủy ban` → `Uỷ ban`, `Khánh Hòa` → `Khánh Hoà`).
+4. **Lỗi khối `Kính gửi` sai thể loại:** **Chỉ Công văn (`-CV`) và Tờ trình (`-TTr`) mới có `Kính gửi`**. Báo cáo, Kế hoạch, Thông báo, Kết luận, Nghị quyết, Quyết định, Chỉ thị tuyệt đối **không** có `Kính gửi`.
+5. **Lỗi ngày tháng bằng chữ trong thân bài:** Ghi `"ngày... tháng... năm..."` thay vì định dạng số `dd/mm/yyyy`.
+6. **Lỗi chia Điều trong Nghị quyết / Chỉ thị:** Nghị quyết (`-NQ/ĐU`) và Chỉ thị (`-CT/ĐU`) **không chia Điều**; chỉ Quyết định (`-QĐ/ĐU`) mới chia Điều.
+7. **Lỗi Footer chữ ký & Nơi nhận:** Dòng thẩm quyền (`T/M BAN THƯỜNG VỤ`, `BÍ THƯ`) phải đúng cỡ **14pt** (không phải 13.5pt); `"Nơi nhận:"` cỡ **14pt, có gạch chân**; không ghi `"VĂN PHÒNG ĐẢNG UỶ"` phía trên chức danh ký; dòng chức vụ (`BÍ THƯ`, `PHÓ BÍ THƯ`) viết hoa, không đậm.
+8. **Lỗi giãn dòng & thụt lề:** Thân bài phải thống nhất `Before 6pt, After 6pt, Exactly 18pt`, thụt đầu dòng `1cm` cho mọi đoạn, chỉ mục và gạch đầu dòng; gạch đầu dòng (`- `) không in đậm.
+

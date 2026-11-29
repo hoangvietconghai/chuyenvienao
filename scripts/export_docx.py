@@ -162,9 +162,31 @@ class PartyDocumentBuilder:
         "CTR": "CHƯƠNG TRÌNH"
     }
 
+    DOC_TYPE_ALIASES = {
+        "CV": "CV",
+        "KH": "KH",
+        "NQ": "NQ",
+        "QD": "QD",
+        "QĐ": "QD",
+        "TB": "TB",
+        "KL": "KL",
+        "BC": "BC",
+        "TTR": "TTr",
+        "CT": "CT",
+        "CTR": "CTR",
+    }
+
     def __init__(self, data: dict):
+        if not isinstance(data, dict):
+            raise ValueError("Dữ liệu đầu vào 'data' bắt buộc phải là dict.")
         self.data = data
-        self.doc_type = data.get("doc_type", "CV").upper()
+        raw_type = str(data.get("doc_type") or "CV").strip()
+        self.doc_type = self.DOC_TYPE_ALIASES.get(raw_type.upper(), raw_type.upper())
+        if self.doc_type != "CV" and self.doc_type not in self.TYPE_LABELS:
+            raise ValueError(
+                f"Mã loại văn bản không hợp lệ: '{raw_type}'. "
+                f"Chỉ hỗ trợ: CV, {', '.join(self.TYPE_LABELS.keys())}."
+            )
         self.doc = docx.Document()
         self._setup_core_properties()
         self._setup_page()
@@ -180,9 +202,11 @@ class PartyDocumentBuilder:
 
     def _separate_body_and_appendix(self):
         """Phân tách nội dung văn bản chính và các phụ lục độc lập chuẩn HD 05-HD/VPTW."""
-        noi_dung = self.data.get("noi_dung", [])
+        noi_dung = self.data.get("noi_dung") or []
         if isinstance(noi_dung, str):
             noi_dung = [noi_dung]
+        elif not isinstance(noi_dung, list):
+            noi_dung = [str(noi_dung)]
 
         flattened = []
         for item in noi_dung:
@@ -421,8 +445,8 @@ class PartyDocumentBuilder:
                 r.font.size = Pt(14)
                 r.font.bold = True
 
-        # Khối Kính gửi: BẢNG 1 HÀNG 2 CỘT ẨN VIỀN
-        kinh_gui = self.data.get("kinh_gui", [])
+        # Khối Kính gửi: BẢNG 1 HÀNG 2 CỘT ẨN VIỀN (Chỉ áp dụng cho Công văn và Tờ trình)
+        kinh_gui = self.data.get("kinh_gui", []) if self.doc_type in ("CV", "TTr") else []
         if kinh_gui:
             if isinstance(kinh_gui, str):
                 if "\n" in kinh_gui:
@@ -920,7 +944,7 @@ class PartyDocumentBuilder:
         if tm_text:
             r_tm = p_first.add_run(tm_text)
             r_tm.font.name = "Times New Roman"
-            r_tm.font.size = Pt(13.5)
+            r_tm.font.size = Pt(14)
             r_tm.font.bold = True
 
             p_cv = cell_f_right.add_paragraph()
@@ -931,14 +955,14 @@ class PartyDocumentBuilder:
             p_cv.paragraph_format.space_after = Pt(0)
             r_cv = p_cv.add_run(chuc_vu_text)
             r_cv.font.name = "Times New Roman"
-            r_cv.font.size = Pt(13.5)
+            r_cv.font.size = Pt(14)
             # Dòng thứ 2 chức danh (BÍ THƯ, PHÓ BÍ THƯ, PHÓ CHÁNH VĂN PHÒNG...): Viết hoa, in thường, không in đậm
             r_cv.font.bold = False
         else:
             # Ghi trực tiếp chức danh (ví dụ: CHÁNH VĂN PHÒNG)
             r_cv = p_first.add_run(chuc_vu_text)
             r_cv.font.name = "Times New Roman"
-            r_cv.font.size = Pt(13.5)
+            r_cv.font.size = Pt(14)
             r_cv.font.bold = True
 
         # Tên người ký nằm cách chức danh đúng 5 dòng (5 dòng cỡ 14pt)
@@ -1252,7 +1276,7 @@ def generate_phieu_xin_y_kien(out_file: Optional[str] = None) -> str:
     p_sign_t.paragraph_format.line_spacing = 1.05
     r = p_sign_t.add_run("UỶ VIÊN BAN THƯỜNG VỤ ĐẢNG UỶ")
     r.font.name = "Times New Roman"
-    r.font.size = Pt(13.5)
+    r.font.size = Pt(14)
     r.font.bold = True
 
     p_sign_sub = doc.add_paragraph()

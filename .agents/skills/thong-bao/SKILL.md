@@ -110,3 +110,36 @@ Trước khi xuất file hoặc bàn giao dự thảo Thông báo, Chuyên viên
 - [ ] 7. **In đậm chỉ mục:** Tiêu đề chỉ mục trước dấu hai chấm in đậm đồng bộ với số chỉ mục.
 - [ ] 8. **Đảng bộ cơ sở:** Không còn cấp huyện; Đảng bộ xã là Đảng bộ cơ sở trực thuộc Tỉnh uỷ Khánh Hoà.
 - [ ] 9. **Quy chuẩn đặt tên file Word (.docx):** Bắt buộc đặt tên tiếng Việt rút gọn súc tích: `TB [Kết luận/Nội dung] [Kỳ họp/Số hiệu] [Cơ quan: TU/ĐU].docx` (Ví dụ: `TB kết luận giao ban tuần 42 ĐU.docx`; Tỉnh uỷ ghi **TU**, Đảng uỷ ghi **ĐU**).
+
+---
+
+## V. MẪU JSON INPUT CHO `export_docx.py` (ĐỐI CHIẾU THỰC TẾ `148-TB/ĐU`)
+
+```json
+{
+  "doc_type": "TB",
+  "so_hieu": "Số        -TB/ĐU",
+  "dia_danh_ngay": "Công Hải, ngày   tháng   năm 2026",
+  "ten_loai": "THÔNG BÁO",
+  "trich_yeu": "Kết luận của Ban Thường vụ Đảng uỷ\nvề một số nội dung cuộc họp ngày 25/9/2026",
+  "noi_dung": [
+    "Ngày 25/9/2026, Ban Thường vụ Đảng uỷ họp nghe báo cáo và cho ý kiến một số nội dung: (1) Đồ án quy hoạch chung xã Công Hải giai đoạn 2026 - 2030, tầm nhìn đến năm 2050; (2) Cho ý kiến tờ trình xét kết nạp Đảng viên mới của Ban Xây dựng Đảng. Sau khi nghe báo cáo, Tờ trình của các cơ quan, đơn vị, ý kiến thảo luận của các đồng chí tham dự cuộc họp, Ban Thường vụ Đảng uỷ kết luận như sau:",
+    "**1. Về cho ý kiến Đồ án quy hoạch chung xã Công Hải giai đoạn 2026 - 2030, tầm nhìn đến năm 2050:**",
+    "Thống nhất với báo cáo Đồ án quy hoạch chung xã Công Hải giai đoạn 2026 - 2030, tầm nhìn đến năm 2050 của UBND xã báo cáo tại cuộc họp. Giao UBND xã tiếp thu đầy đủ các ý kiến của Ban Thường vụ Đảng uỷ, phối hợp với Uỷ ban MTTQ Việt Nam xã tổng hợp, tiếp thu ý kiến phản biện xã hội, hoàn thiện Đồ án trình cấp có thẩm quyền phê duyệt trước ngày 15/10/2026.",
+    "**2. Cho ý kiến Tờ trình xét kết nạp Đảng viên mới:**",
+    "Ban Thường vụ Đảng uỷ xã thống nhất 100% với Tờ trình số 479-TTr/BXDĐ ngày 24/9/2026 của Ban Xây dựng Đảng về đề nghị xét kết nạp đảng viên đối với quần chúng Đá Mài Hoàng Trung thuộc Ban Chỉ huy Quân sự xã. Giao Ban Xây dựng Đảng tham mưu Ban Thường vụ Đảng uỷ thực hiện các quy trình, thủ tục bảo đảm đúng Điều lệ Đảng, hoàn thành trước ngày 05/10/2026.",
+    "Căn cứ kết luận của Ban Thường vụ Đảng uỷ, đề nghị các cơ quan, đơn vị khẩn trương triển khai thực hiện./."
+  ],
+  "noi_nhan": [
+    "- Thường trực Đảng uỷ;",
+    "- Các đồng chí UV BTV Đảng uỷ;",
+    "- HĐND, UBND, MTTQ xã;",
+    "- Ban Xây dựng Đảng, Cơ quan UBKT;",
+    "- Lưu VPĐU."
+  ],
+  "tham_quyen": "T/M BAN THƯỜNG VỤ",
+  "chuc_vu": "BÍ THƯ",
+  "nguoi_ky": "Vũ Thị Thuỳ Trang"
+}
+```
+

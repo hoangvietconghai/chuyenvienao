@@ -77,7 +77,7 @@ def init_database() -> None:
         );
         """)
 
-        # 2. Bảng Sổ Nhiệm vụ Cơ quan
+        # 2. Bảng Sổ Nhiệm vụ Cơ quan (Theo dõi tiến độ các công việc lớn của UBND xã)
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS so_nhiem_vu (
             task_id TEXT PRIMARY KEY,
@@ -92,7 +92,7 @@ def init_database() -> None:
             cap_trinh TEXT,
             noi_dung_nhiem_vu TEXT NOT NULL,
             ngay_giao TEXT NOT NULL,
-            deadline_date TEXT NOT NULL,
+            deadline_date TEXT,
             deadline_time TEXT DEFAULT '17:00',
             deadline_type TEXT DEFAULT 'EXACT',
             che_do_bao_cao TEXT,
@@ -100,12 +100,52 @@ def init_database() -> None:
             muc_do_uu_tien TEXT DEFAULT 'Bình thường',
             linh_vuc TEXT,
             ket_qua_bao_cao TEXT,
+            so_hieu_vb_ket_qua TEXT,
             created_from_wf TEXT DEFAULT 'manual',
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             completed_at TEXT,
             FOREIGN KEY (can_bo_id) REFERENCES danh_ba_can_bo(can_bo_id) ON DELETE SET NULL
         );
         """)
+        # Migration an toàn: nếu bảng cũ còn rỗng và deadline_date bị ép NOT NULL thì tái tạo chuẩn
+        cursor.execute("PRAGMA table_info(so_nhiem_vu);")
+        snv_cols = {r["name"]: dict(r) for r in cursor.fetchall()}
+        if snv_cols.get("deadline_date", {}).get("notnull") == 1:
+            cnt_snv = cursor.execute("SELECT COUNT(*) FROM so_nhiem_vu").fetchone()[0]
+            if cnt_snv == 0:
+                cursor.execute("DROP TABLE so_nhiem_vu;")
+                cursor.execute("""
+                CREATE TABLE so_nhiem_vu (
+                    task_id TEXT PRIMARY KEY,
+                    task_fingerprint TEXT UNIQUE,
+                    so_hieu_vb TEXT,
+                    doc_id TEXT,
+                    can_bo_id TEXT,
+                    co_quan_chu_tri TEXT NOT NULL,
+                    co_quan_chu_tri_code TEXT NOT NULL,
+                    co_quan_phoi_hop TEXT DEFAULT '[]',
+                    lanh_dao_chi_dao TEXT,
+                    cap_trinh TEXT,
+                    noi_dung_nhiem_vu TEXT NOT NULL,
+                    ngay_giao TEXT NOT NULL,
+                    deadline_date TEXT,
+                    deadline_time TEXT DEFAULT '17:00',
+                    deadline_type TEXT DEFAULT 'EXACT',
+                    che_do_bao_cao TEXT,
+                    trang_thai TEXT DEFAULT 'Chưa thực hiện',
+                    muc_do_uu_tien TEXT DEFAULT 'Bình thường',
+                    linh_vuc TEXT,
+                    ket_qua_bao_cao TEXT,
+                    so_hieu_vb_ket_qua TEXT,
+                    created_from_wf TEXT DEFAULT 'manual',
+                    created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    completed_at TEXT,
+                    FOREIGN KEY (can_bo_id) REFERENCES danh_ba_can_bo(can_bo_id) ON DELETE SET NULL
+                );
+                """)
+        elif "so_hieu_vb_ket_qua" not in snv_cols:
+            cursor.execute("ALTER TABLE so_nhiem_vu ADD COLUMN so_hieu_vb_ket_qua TEXT;")
+
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_deadline ON so_nhiem_vu(deadline_date, trang_thai);")
         cursor.execute("CREATE INDEX IF NOT EXISTS idx_tasks_unit ON so_nhiem_vu(co_quan_chu_tri_code, trang_thai);")
 
@@ -431,10 +471,11 @@ def get_leadership_cadres() -> List[Dict[str, Any]]:
 # 3. CÁC HÀM CRUD CHO SỔ NHIỆM VỤ CƠ QUAN (`so_nhiem_vu`)
 # ==============================================================================
 
-def generate_task_fingerprint(co_quan_code: str, noi_dung: str) -> str:
+def generate_task_fingerprint(co_quan_code: str, noi_dung: str, so_hieu_vb: Optional[str] = None) -> str:
     """Tạo mã băm chuẩn hoá để chống tạo nhiệm vụ trùng lặp khi trượt tiến độ qua các tháng."""
     norm = "".join(noi_dung.lower().split())
-    raw = f"{co_quan_code.upper()}::{norm[:120]}"
+    sh = "".join((so_hieu_vb or "").upper().split())
+    raw = f"{co_quan_code.upper()}::{sh}::{norm[:120]}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:24]
 
 
@@ -446,7 +487,8 @@ def add_or_update_task(task: Dict[str, Any]) -> Tuple[bool, str, str]:
     """
     co_quan_code = task.get("co_quan_chu_tri_code", "UBND")
     noi_dung = task.get("noi_dung_nhiem_vu", "").strip()
-    fingerprint = task.get("task_fingerprint") or generate_task_fingerprint(co_quan_code, noi_dung)
+    so_hieu_vb = task.get("so_hieu_vb")
+    fingerprint = task.get("task_fingerprint") or generate_task_fingerprint(co_quan_code, noi_dung, so_hieu_vb)
 
     with get_db_connection() as conn:
         cursor = conn.cursor()
@@ -457,27 +499,38 @@ def add_or_update_task(task: Dict[str, Any]) -> Tuple[bool, str, str]:
         if existing:
             # Nhiệm vụ đã tồn tại -> cập nhật lùi hạn (Rescheduled)
             old_task_id = existing["task_id"]
-            new_deadline = task.get("deadline_date", existing["deadline_date"])
+            new_deadline = task.get("deadline_date") or existing["deadline_date"]
             cursor.execute("""
             UPDATE so_nhiem_vu
             SET deadline_date = ?,
                 cap_trinh = COALESCE(?, cap_trinh),
                 so_hieu_vb = COALESCE(?, so_hieu_vb),
+                so_hieu_vb_ket_qua = COALESCE(?, so_hieu_vb_ket_qua),
                 trang_thai = CASE WHEN trang_thai = 'Hoàn thành' THEN 'Hoàn thành' ELSE 'Chuyển tiếp tháng sau' END
             WHERE task_id = ?;
-            """, (new_deadline, task.get("cap_trinh"), task.get("so_hieu_vb"), old_task_id))
+            """, (new_deadline, task.get("cap_trinh"), so_hieu_vb, task.get("so_hieu_vb_ket_qua"), old_task_id))
             return True, old_task_id, "rescheduled"
 
-        # Nếu chưa tồn tại -> tạo mới
+        # Nếu chưa tồn tại -> tạo mới (dùng MAX số thứ tự để không trùng ID khi có xoá bản ghi)
         task_id = task.get("task_id")
         if not task_id:
-            cursor.execute("SELECT COUNT(*) AS total FROM so_nhiem_vu")
-            cnt = cursor.fetchone()["total"] + 1
-            task_id = f"NV-2026-{cnt:04d}"
+            year = datetime.now().year
+            prefix = f"NV-{year}-"
+            cursor.execute(
+                "SELECT MAX(CAST(SUBSTR(task_id, ?) AS INTEGER)) AS max_seq FROM so_nhiem_vu WHERE task_id LIKE ?",
+                (len(prefix) + 1, f"{prefix}%"),
+            )
+            row_max = cursor.fetchone()
+            next_seq = (row_max["max_seq"] or 0) + 1
+            task_id = f"{prefix}{next_seq:04d}"
 
         co_quan_phoi_hop = task.get("co_quan_phoi_hop", "[]")
         if isinstance(co_quan_phoi_hop, (list, tuple)):
             co_quan_phoi_hop = json.dumps(co_quan_phoi_hop, ensure_ascii=False)
+
+        deadline_val = task.get("deadline_date")
+        if isinstance(deadline_val, str) and not deadline_val.strip():
+            deadline_val = None
 
         cursor.execute("""
         INSERT INTO so_nhiem_vu (
@@ -486,19 +539,19 @@ def add_or_update_task(task: Dict[str, Any]) -> Tuple[bool, str, str]:
             lanh_dao_chi_dao, cap_trinh, noi_dung_nhiem_vu, ngay_giao,
             deadline_date, deadline_time, deadline_type, che_do_bao_cao,
             trang_thai, muc_do_uu_tien, linh_vuc, ket_qua_bao_cao,
-            created_from_wf, created_at
+            so_hieu_vb_ket_qua, created_from_wf, created_at
         ) VALUES (
             :task_id, :task_fingerprint, :so_hieu_vb, :doc_id, :can_bo_id,
             :co_quan_chu_tri, :co_quan_chu_tri_code, :co_quan_phoi_hop,
             :lanh_dao_chi_dao, :cap_trinh, :noi_dung_nhiem_vu, :ngay_giao,
             :deadline_date, :deadline_time, :deadline_type, :che_do_bao_cao,
             :trang_thai, :muc_do_uu_tien, :linh_vuc, :ket_qua_bao_cao,
-            :created_from_wf, CURRENT_TIMESTAMP
+            :so_hieu_vb_ket_qua, :created_from_wf, CURRENT_TIMESTAMP
         );
         """, {
             "task_id": task_id,
             "task_fingerprint": fingerprint,
-            "so_hieu_vb": task.get("so_hieu_vb"),
+            "so_hieu_vb": so_hieu_vb,
             "doc_id": task.get("doc_id"),
             "can_bo_id": task.get("can_bo_id"),
             "co_quan_chu_tri": task.get("co_quan_chu_tri", "UBND xã"),
@@ -508,7 +561,7 @@ def add_or_update_task(task: Dict[str, Any]) -> Tuple[bool, str, str]:
             "cap_trinh": task.get("cap_trinh"),
             "noi_dung_nhiem_vu": noi_dung,
             "ngay_giao": task.get("ngay_giao", datetime.now().strftime("%Y-%m-%d")),
-            "deadline_date": task.get("deadline_date", datetime.now().strftime("%Y-%m-%d")),
+            "deadline_date": deadline_val,
             "deadline_time": task.get("deadline_time", "17:00"),
             "deadline_type": task.get("deadline_type", "EXACT"),
             "che_do_bao_cao": task.get("che_do_bao_cao"),
@@ -516,6 +569,7 @@ def add_or_update_task(task: Dict[str, Any]) -> Tuple[bool, str, str]:
             "muc_do_uu_tien": task.get("muc_do_uu_tien", "Bình thường"),
             "linh_vuc": task.get("linh_vuc", "Chung"),
             "ket_qua_bao_cao": task.get("ket_qua_bao_cao"),
+            "so_hieu_vb_ket_qua": task.get("so_hieu_vb_ket_qua"),
             "created_from_wf": task.get("created_from_wf", "manual"),
         })
         return True, task_id, "created"
@@ -552,7 +606,7 @@ def get_tasks(
             params.append(den_ngay)
 
         where_sql = (" WHERE " + " AND ".join(clauses)) if clauses else ""
-        sql = f"SELECT * FROM so_nhiem_vu{where_sql} ORDER BY deadline_date ASC, muc_do_uu_tien DESC LIMIT ?"
+        sql = f"SELECT * FROM so_nhiem_vu{where_sql} ORDER BY CASE WHEN deadline_date IS NULL OR deadline_date = '' THEN 1 ELSE 0 END, deadline_date ASC, muc_do_uu_tien DESC LIMIT ?"
         params.append(limit)
 
         cursor.execute(sql, tuple(params))
