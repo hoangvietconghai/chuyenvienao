@@ -237,8 +237,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 29/11/2026 15:43:37*
-> *Quy mô: **60** tệp Python | **17,031** dòng mã | **54** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 30/11/2026 15:39:27*
+> *Quy mô: **60** tệp Python | **17,033** dòng mã | **54** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -350,7 +350,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/deploy_remote.py`](scripts/deploy_remote.py) | 184 | 3 Funcs | scripts/deploy_remote.py |
 | [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 320 | 1 Classes | scripts/dhtn_scan_new.py |
 | [`scripts/doc_reader.py`](scripts/doc_reader.py) | 567 | 10 Funcs | scripts/doc_reader.py |
-| [`scripts/export_docx.py`](scripts/export_docx.py) | 1,409 | 1 Classes | scripts/export_docx.py |
+| [`scripts/export_docx.py`](scripts/export_docx.py) | 1,411 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
 | [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 308 | 5 Funcs | scripts/generate_project_context.py |
 | [`scripts/log_guinhan.py`](scripts/log_guinhan.py) | 15 | 0 Funcs | scripts/log_guinhan.py |

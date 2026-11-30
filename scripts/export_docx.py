@@ -542,22 +542,24 @@ class PartyDocumentBuilder:
             # Làm sạch các ký hiệu markdown trong phần tiền tố và tiêu đề để nhận diện
             clean_prefix = prefix_part.replace('***', '').replace('**', '').replace('*', '').strip()
             
-            # Khớp tiền tố chỉ mục: Chỉ áp dụng in đậm đồng bộ cho Số (1., 2.) và Chữ cái (a), b), đ), a., b., đ.)
+            # Khớp tiền tố chỉ mục: Hỗ trợ cả chỉ mục nhiều cấp (1., 1.1., 2.1.) và chữ cái (a), b), đ), a., b., đ.)
             # Tuyệt đối KHÔNG in đậm chỉ mục dấu gạch ngang (-) và dấu cộng (+) (chuẩn Cấp 4, 5 HD 05-HD/VPTW)
-            m_pref = re.match(r'^(\d+\.|[a-zđÀ-Ỹà-ỹ]\)|[a-zđÀ-Ỹà-ỹ]\.)\s*(.*)$', clean_prefix, flags=re.IGNORECASE)
+            m_pref = re.match(r'^(\d+(?:\.\d+)*\.|[a-zđÀ-Ỹà-ỹ]\)|[a-zđÀ-Ỹà-ỹ]\.)\s*(.*)$', clean_prefix, flags=re.IGNORECASE)
             if m_pref:
                 indicator_sym = m_pref.group(1).strip()
                 indicator_name = m_pref.group(2).strip()
-                # Tiêu đề chỉ mục hợp lệ thường có độ dài vừa phải (<= 120 ký tự)
-                if indicator_name and len(indicator_name) <= 120:
+                # Nếu người dùng bọc tiêu đề bằng *...* (chỉ in nghiêng, không in đậm)
+                is_pure_italic = text.startswith('*') and not text.startswith('**')
+                # Tiêu đề chỉ mục hợp lệ thường có độ dài vừa phải (<= 180 ký tự)
+                if indicator_name and len(indicator_name) <= 180:
                     bold_title = f"{indicator_sym} {indicator_name}:"
                     
-                    # BẮT BUỘC: In đậm CẢ CHỈ MỤC VÀ TIÊU ĐỀ CHỈ MỤC
+                    # In đậm (hoặc in nghiêng nếu bọc *...*) CẢ CHỈ MỤC VÀ TIÊU ĐỀ CHỈ MỤC
                     r_title = p.add_run(bold_title + (" " if body_part else ""))
                     r_title.font.name = "Times New Roman"
                     r_title.font.size = Pt(14)
-                    r_title.font.bold = True
-                    r_title.font.italic = default_italic
+                    r_title.font.bold = False if is_pure_italic else True
+                    r_title.font.italic = True if is_pure_italic else default_italic
                     r_title.font.color.rgb = RGBColor(0, 0, 0)
                     
                     # Dọn sạch các ký tự markdown thừa ở đầu body_part nếu có
