@@ -118,6 +118,11 @@ Khi xuất các tệp Word (.docx) dự thảo vào thư mục `van_ban_du_thao/
   - `NQ nhiệm vụ năm 2026 ĐU.docx`
   - `TTr xin chủ trương kinh phí ĐH Đảng ĐU.docx`
 
+## Quy tắc Bảo toàn Chỉnh sửa & Cấm Tự ý Ghi đè Tệp Dự thảo
+
+- **BẮT BUỘC đọc lại tệp hiện có trước khi ghi/xuất mới:** Khi cần chỉnh sửa, bổ sung hoặc xuất lại một tệp dự thảo (`.docx`, `.xlsx`, `.md`...) đã tồn tại trên đĩa, Chuyên viên ảo **BẮT BUỘC phải đọc lại toàn bộ nội dung hiện hành của tệp đó trên đĩa** để nắm và giữ nguyên 100% các nội dung cán bộ đã chỉnh sửa thủ công giữa các lượt trao đổi.
+- **Tuyệt đối không tự ý ghi đè làm mất nội dung của người dùng:** Mặc định phải xuất sang **tệp phiên bản mới** (`v2`, `v3`...) để bảo toàn tệp cũ; chỉ được cập nhật khi đã đọc tệp trước đó của cán bộ và tích hợp đầy đủ phần cán bộ đã sửa (trừ khi cán bộ cho phép ghi đè rõ ràng).
+
 ## Quy tắc Phản hồi & Tiết kiệm Token khi Xuất file Word (.docx)
 
 - **TUYỆT ĐỐI KHÔNG in lại toàn văn nội dung văn bản vào khung chat** khi đã tạo/xuất tệp Word (`.docx`). Việc in lại toàn văn gây lãng phí token output rất lớn, làm phình to context window (lịch sử hội thoại) của các lượt trao đổi tiếp theo và làm chậm thời gian phản hồi.

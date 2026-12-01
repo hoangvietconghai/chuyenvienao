@@ -1,6 +1,6 @@
 # TÀI LIỆU BỐI CẢNH DỰ ÁN TOÀN DIỆN (PROJECT MASTER CONTEXT DOSSIER)
 ## HỆ THỐNG CHUYÊN VIÊN ẢO VĂN PHÒNG ĐẢNG UỶ XÃ CÔNG HẢI, TỈNH KHÁNH HOÀ
-*(Cập nhật tự động: 30/11/2026 15:39:27 — Mô hình chính quyền địa phương 02 cấp & Thể thức HD 05-HD/VPTW)*
+*(Cập nhật tự động: 01/12/2026 14:47:44 — Mô hình chính quyền địa phương 02 cấp & Thể thức HD 05-HD/VPTW)*
 
 ---
 

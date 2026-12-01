@@ -237,7 +237,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 30/11/2026 15:39:27*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 01/12/2026 14:47:44*
 > *Quy mô: **60** tệp Python | **17,033** dòng mã | **54** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
