@@ -270,3 +270,21 @@ Một đợt bóc tách chỉ được coi là hoàn tất khi vượt qua trọ
 6. **Chốt chặn 6 — Dọn dẹp Script Tạm & Đồng bộ Bản đồ Mã nguồn:**
    - Toàn bộ các file script Python bổ trợ dùng một lần đã được tự động xoá sạch khỏi thư mục `scripts/`.
    - Đã chạy lệnh `python scripts/generate_code_map.py --update-map` để cập nhật [CODEBASE_MAP.md](../../CODEBASE_MAP.md).
+
+---
+
+## PHẦN IV. QUY TẮC PHÒNG NGỪA LỖI KỸ THUẬT KHI BÓC TÁCH LÔ TỪ ĐHTN
+
+Các quy tắc bắt buộc rút ra từ thực tiễn xử lý lô văn bản tải về từ `dhtn.dcs.vn`:
+
+1. **Giải nén cô lập từng gói `.zip` theo văn bản:**
+   - Mỗi tệp `voffice_zip_*.zip` tải về từ ĐHTN chứa văn bản chính (`*_dadongdau.pdf`) kèm các phụ lục hoặc văn bản tham khảo liên quan. **Tuyệt đối không giải nén chung tất cả `.zip` vào một thư mục phẳng**, mà phải giải nén từng `.zip` vào thư mục con riêng biệt theo từng văn bản để tránh trộn lẫn tệp đính kèm.
+2. **Cấm đối chiếu bằng chuỗi con (`num in filename`):**
+   - Khi khớp tên tệp trong cột `File văn bản` của Excel, **tuyệt đối không dùng phép tìm chuỗi con theo số hiệu** (ví dụ `"19" in filename` có thể khớp nhầm sang `1981`, `"190" in filename` khớp nhầm sang `1902`). Phải chuẩn hoá Unicode NFC và khớp chính xác tên tệp ở dòng 1 (`1. A32.65-..._dadongdau.pdf`) trong đúng thư mục zip của văn bản đó.
+3. **Ghép nối đầy đủ các Phụ lục đính kèm cùng gói:**
+   - Đối với các Quyết định, Kế hoạch có tệp Phụ lục/Danh mục công việc đính kèm (ví dụ `Phụ lục I`, `Phụ lục II`, `Danh mục nhiệm vụ...` dạng `.pdf` trong cùng gói zip), **bắt buộc trích xuất và ghép nối toàn bộ các Phụ lục đó vào sau phần thân bài của tệp `.md`** (đồng thời cộng số trang Phụ lục vào `so_trang_goc` để chia chunk RAG chính xác). Không ghép các văn bản tham khảo của cơ quan khác nằm kèm trong gói (như Công văn Trung ương, Tờ trình cũ).
+4. **Phân định chính xác mã Cơ quan ban hành (`ĐU` vs `BCĐ`):**
+   - Chỉ gắn mã cơ quan `BCĐ` (`Ban Chỉ đạo 57`) khi **số hiệu văn bản có `/BCĐ`** (như `06-KH/BCĐ`). Tuyệt đối không suy diễn thành `BCĐ` chỉ vì nội dung điều khoản trong văn bản `/ĐU` có nhắc tới `"Ban Chỉ đạo"`.
+5. **Nối dòng gãy PDF (`unwrap_vietnamese_text`) & Lọc tiêu ngữ khoảng trắng kép:**
+   - Khi trích xuất văn bản từ PDF bằng `pypdf`, bắt buộc chuẩn hoá khoảng trắng kép (`re.sub(r'[ \t]{2,}', ' ', line)`) trước khi lọc tiêu ngữ (`ĐẢNG  BỘ`, `QUYẾT  ĐỊNH`, `Số  -QĐ/ĐU`) và loại bỏ số trang đứng riêng lẻ.
+   - Bắt buộc chạy hàm **`unwrap_vietnamese_text`** nối liền các dòng bị ngắt cứng giữa câu trên trang PDF, chỉ giữ ngắt đoạn tại các dấu kết thúc câu (`.`, `:`, `?`, `!`, `;`, `./.`) hoặc đầu đề mục/danh sách (`I.`, `1.`, `a)`, `- `, `Điều ...`, `Căn cứ...`).
