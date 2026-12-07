@@ -159,8 +159,13 @@ Ban Thường vụ Tỉnh uỷ yêu cầu Đảng uỷ các xã, phường tri�
             res_cv = generate_dispatch_docx(cv_data, cv_file)
             self.assertTrue(os.path.exists(res_cv))
 
-            # 4. WF4: Hồ sơ thẩm định
+            # 4. WF4: Hồ sơ thẩm định (kiểm tra cả 2 nhánh mặc định và xuất kèm BC thẩm định)
             wf4_data = {
+                "thong_tin_du_thao": {
+                    "ten_van_ban": "Kế hoạch thực hiện chỉ đạo của Tỉnh uỷ",
+                    "co_quan_soan_thao": "Uỷ ban nhân dân xã",
+                    "loai_van_ban": "KH",
+                },
                 "bc_tham_dinh_payload": bc_data,
                 "du_thao_hoan_chinh_payload": {
                     "doc_type": "KH",
@@ -171,9 +176,22 @@ Ban Thường vụ Tỉnh uỷ yêu cầu Đảng uỷ các xã, phường tri�
                 },
                 "cv_lay_y_kien_btv_payload": cv_data
             }
-            res_appraisal = generate_appraisal_documents(wf4_data, custom_dir=temp_dir)
-            self.assertEqual(len(res_appraisal), 3)
-            for k, p in res_appraisal.items():
+            # Nhánh 1: Gọi mặc định (include_bc_tham_dinh=False) -> 2 tệp (không tự xuất BC thẩm định)
+            res_appraisal_default = generate_appraisal_documents(wf4_data, custom_dir=temp_dir)
+            self.assertEqual(len(res_appraisal_default), 2)
+            self.assertNotIn("bc_tham_dinh", res_appraisal_default)
+            self.assertIn("du_thao_chuan_hoa", res_appraisal_default)
+            self.assertIn("cv_lay_y_kien_btv", res_appraisal_default)
+            for k, p in res_appraisal_default.items():
+                self.assertTrue(os.path.exists(p))
+
+            # Nhánh 2: Gọi có yêu cầu xuất kèm BC thẩm định (include_bc_tham_dinh=True) -> 3 tệp
+            res_appraisal_full = generate_appraisal_documents(
+                wf4_data, custom_dir=temp_dir, include_bc_tham_dinh=True
+            )
+            self.assertEqual(len(res_appraisal_full), 3)
+            self.assertIn("bc_tham_dinh", res_appraisal_full)
+            for k, p in res_appraisal_full.items():
                 self.assertTrue(os.path.exists(p))
 
             print("[PASS] Test 3: Cả 4 quy trình nghiệp vụ đều xuất file Word .docx chuẩn xác 100%.")

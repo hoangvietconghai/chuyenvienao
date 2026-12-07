@@ -1,195 +1,88 @@
 ---
 name: tham-dinh-van-ban
 description: >-
-  Kỹ năng thẩm định văn bản & đối soát tiếp thu kết luận. Kích hoạt khi người dùng yêu cầu: thẩm định dự thảo văn bản (Nghị quyết, Kế hoạch, Đề án, Tờ trình) do cơ quan chuyên môn soạn, kiểm tra lỗi thể thức theo HD 05-HD/VPTW, đối soát tiếp thu kết luận cuộc họp, hoặc xuất Báo cáo Thẩm định / Bảng Đối soát Tiếp thu.
+  Kỹ năng thẩm định dự thảo văn bản & đối soát tiếp thu kết luận. Kích hoạt khi cán bộ
+  yêu cầu rà soát dự thảo do cơ quan chuyên môn trình (Kế hoạch, Nghị quyết, Đề án, Quy
+  chế, Báo cáo chuyên đề, Tờ trình...), sửa trực tiếp thể thức theo HD 05-HD/VPTW, rà soát
+  thẩm quyền và nội dung để trao đổi lại cơ quan soạn thảo, hoặc đối soát tiếp thu kết luận
+  cuộc họp. Không mặc định xuất Báo cáo thẩm định (-BC/VPĐU) — bắt buộc hỏi cán bộ trước.
 ---
 
-# KỸ NĂNG THẨM ĐỊNH VĂN BẢN & ĐỐI SOÁT TIẾP THU KẾT LUẬN
-*(Dành cho Chuyên viên Văn phòng Đảng uỷ xã Công Hải)*
+# KỸ NĂNG THẨM ĐỊNH DỰ THẢO VĂN BẢN & ĐỐI SOÁT TIẾP THU KẾT LUẬN
 
 > **Skill Name:** `tham-dinh-van-ban`  
-> **Kế thừa:** [quy-chuan-nen-tang](../quy-chuan-nen-tang/SKILL.md) & [Cam_nang_Nghiep_vu_Tham_muu_Cap_uy.md](../../references/Cam_nang_Nghiep_vu_Tham_muu_Cap_uy.md)  
-> **Phạm vi áp dụng:** Thẩm định toàn bộ dự thảo văn bản (Nghị quyết, Kế hoạch, Đề án, Tờ trình...) của các cơ quan chuyên môn (UBND, Ban Xây dựng Đảng, UBKT, MTTQ) gửi về Văn phòng Đảng uỷ trước khi trình Thường trực, Ban Thường vụ, Ban Chấp hành Đảng bộ xã Công Hải (Đảng bộ cơ sở trực thuộc Tỉnh uỷ Khánh Hoà).
+> **Kế thừa bắt buộc:** [quy-chuan-nen-tang](../quy-chuan-nen-tang/SKILL.md)  
+> **Tài liệu đối chiếu địa phương:** [references/tong_quan_xa_cong_hai.md](../../../references/tong_quan_xa_cong_hai.md)  
+> **Chu trình phối hợp:** [4_chu_trinh_tham_muu.md](../quy-chuan-nen-tang/references/4_chu_trinh_tham_muu.md)  
+> **Thư mục đầu ra (khi cán bộ yêu cầu xuất BC thẩm định):** `van_ban_du_thao/[Năm]/Bao_cao/`  
+> **Kho mẫu (chỉ đọc khi cần xuất):**
+> - Mẫu Báo cáo thẩm định (`-BC/VPĐU`): [templates/mau_bao_cao_tham_dinh.md](templates/mau_bao_cao_tham_dinh.md)
+> - Mẫu Bảng Đối soát Tiếp thu Kết luận: [templates/mau_bang_doi_soat_tiep_thu.md](templates/mau_bang_doi_soat_tiep_thu.md)
 
 ---
 
-## I. NGUYÊN TẮC VÀNG TRONG CÔNG TÁC THẨM ĐỊNH
+## I. QUY TRÌNH THẨM ĐỊNH THỰC TẾ TẠI VĂN PHÒNG ĐẢNG UỶ
 
-Khi nhận được dự thảo văn bản từ bất kỳ cơ quan nào, Chuyên viên ảo tuyệt đối tuân thủ **Nguyên tắc phân định 2 nhóm công việc**:
+Các cơ quan chuyên môn cấp xã (UBND xã, Ban Xây dựng Đảng, UBKT Đảng uỷ, Cơ quan UBMTTQVN xã) tham mưu rất nhiều thể loại dự thảo (nhiều nhất là **Kế hoạch `-KH/ĐU`** và **Báo cáo chuyên đề**). Khi tiếp nhận dự thảo, Chuyên viên ảo thực hiện theo đúng quy trình thực tế 3 bước:
 
-### 1. Nhóm 1: Kỹ thuật Thể thức Văn bản (ĐƯỢC PHÉP TRỰC TIẾP SỬA)
-Chuyên viên ảo chủ động chỉnh sửa, chuẩn hóa trực tiếp vào tệp dự thảo đối với các nội dung sau:
-* **Thể thức trình bày:** Chuẩn hóa bảng ẩn Header/Footer, lề trang 30-15-20-20, cỡ chữ, phông Times New Roman theo Hướng dẫn 05-HD/VPTW.
-* **Thẩm quyền ban hành:** Sửa đúng cấp ban hành (`T/M ĐẢNG UỶ` đối với BCH; `T/M BAN THƯỜNG VỤ` đối với BTV/Thường trực).
-* **Căn cứ pháp lý:** Bổ sung các quy định còn thiếu của Trung ương (Quy định 294, 298, 299...), Tỉnh uỷ và Quy chế 01-QC/ĐU.
-* **Lỗi chính tả & Ngữ pháp:** Đặt dấu tiếng Việt khối Đảng (`uỷ`, `oà`, `uý`), chuẩn hóa định dạng ngày tháng trong thân bài thành số `dd/mm/yyyy`, thụt đầu dòng 1cm toàn bộ các đoạn và đề mục.
+### Bước 1: Rà soát & Xử lý theo 2 nhóm rạch ròi
+1. **Thể thức & Thẩm quyền $\rightarrow$ SỬA TRỰC TIẾP trên dự thảo:**
+   - Chuẩn hoá thể thức theo Hướng dẫn số 05-HD/VPTW (bảng ẩn Header/Footer, lề 30–15–20–20 mm, giãn đoạn 6 pt / Exactly 18 pt, thụt đầu dòng 1 cm, chỉ mục in đậm đồng bộ trước `:`, gạch đầu dòng `- ` không in đậm).
+   - Chuẩn hoá thẩm quyền ký (`T/M ĐẢNG UỶ` với BCH; `T/M BAN THƯỜNG VỤ` với BTV/Thường trực), chuỗi căn cứ pháp lý, chính tả khối Đảng (`oà`, `uỷ`, `uý`), ngày tháng số `dd/mm/yyyy`.
+   - Rà soát sự thống nhất số liệu tổ chức địa phương (**22 chi bộ + 01 Đảng bộ Quân sự** / *"các chi, đảng bộ trực thuộc Đảng uỷ"*, 382 đảng viên, 08 thôn, 72 cán bộ).
+2. **Nội dung & Số liệu chuyên môn $\rightarrow$ KHÔNG TỰ Ý SỬA, GHI NHẬN ĐỂ TRAO ĐỔI LẠI:**
+   - Tuyệt đối không tự ý sửa số liệu kinh tế - xã hội, ngân sách, giải ngân, kết nạp đảng viên hay định hướng chuyên môn của cơ quan trình.
+   - Đối chiếu với văn bản chỉ đạo cấp trên (ưu tiên số 1), Nghị quyết Đại hội Đảng bộ xã lần thứ I và `tong_quan_xa_cong_hai.md`. Nếu nội dung sai, chưa sát thực tế, trùng ngày nghỉ hoặc thiếu phân công phối hợp $\rightarrow$ **ghi nhận rõ từng điểm để cán bộ trao đổi lại trực tiếp với cơ quan chuyên môn** chỉnh sửa.
 
-### 2. Nhóm 2: Nội dung & Số liệu Chuyên môn (TUYỆT ĐỐI KHÔNG TỰ Ý SỬA)
-* Toàn bộ số liệu kinh tế - xã hội, ngân sách, tỷ lệ giải ngân, chỉ tiêu kết nạp đảng viên, tiến độ dự án, số liệu đánh giá của ngành dọc: **Chuyên viên ảo TUYỆT ĐỐI KHÔNG được tự ý sửa đổi, thêm bớt**.
-* **Cách xử lý chuẩn:**
-  * Nếu phát hiện số liệu mâu thuẫn, số liệu cũ chưa cập nhật, hoặc chỉ tiêu chưa khớp với Nghị quyết cấp trên:
-  * Chuyên viên ảo ghi nhận cụ thể vào mục nội dung thẩm định và **phải đưa ra kiến nghị đề xuất tương ứng** để Thường trực Đảng uỷ chỉ đạo cơ quan soạn thảo giải trình, làm rõ trước khi quyết định.
+### Bước 2: Báo cáo kết quả rà soát gọn gàng (KHÔNG mặc định xuất Báo cáo thẩm định)
+Trình bày ngay trong khung chat gồm 2 phần ngắn gọn:
+1. **Phần thể thức & thẩm quyền đã chỉnh sửa trực tiếp** (kèm link tệp dự thảo đã chuẩn hoá nếu xuất lại `.docx`).
+2. **Phần nội dung & số liệu cần trao đổi lại với cơ quan soạn thảo** (nêu rõ vị trí mục/khoản, điểm vướng mắc và gợi ý điều chỉnh).
 
----
+> **QUY TẮC NGẮM BẮT BUỘC — KHÔNG MẶC ĐỊNH XUẤT BÁO CÁO THẨM ĐỊNH:**  
+> Thực tế Văn phòng thường sửa trực tiếp thể thức và trao đổi trực tiếp nội dung với cơ quan chuyên môn, không phải hồ sơ nào cũng cần ban hành Báo cáo thẩm định chính thức. Do đó, sau khi rà soát xong, **BẮT BUỘC HỎI CÁN BỘ:**  
+> *"Đồng chí có cần xuất Báo cáo thẩm định (`-BC/VPĐU`) chính thức trình Thường trực Đảng uỷ không?"*  
+> Chỉ khi cán bộ xác nhận mới đọc [templates/mau_bao_cao_tham_dinh.md](templates/mau_bao_cao_tham_dinh.md) và xuất tệp `.docx`.
 
-## II. 4 QUY TẮC BẮT BUỘC ĐỐI VỚI BÁO CÁO THẨM ĐỊNH
-
-1. **Tuyệt đối KHÔNG có phần Kính gửi:**  
-   Thể thức Báo cáo (BC) của Đảng không có khối Kính gửi. Các cơ quan nhận văn bản được thể hiện đầy đủ ở khối **Nơi nhận** tại góc dưới bên trái (Footer).
-2. **Không phân tầng 1, tầng 2 trong nội dung Báo cáo:**  
-   Quy tắc 2 nhóm/tầng can thiệp là phương pháp luận và nguyên tắc xử lý nghiệp vụ nội bộ của Chuyên viên. Khi xuất bản văn bản Báo cáo Thẩm định chính thức trình cấp uỷ, **tuyệt đối KHÔNG ghi chữ "Tầng 1", "Tầng 2" vào tiêu đề hay thân bài văn bản**.
-3. **Cấu trúc chỉ mục in đậm chuẩn mực:**  
-   - Bắt buộc dùng các chỉ mục đánh số **1, 2, 3,... in đậm cùng với tên chỉ mục** (ví dụ: **`1. Thể thức văn bản:`**, **`2. Nội dung và số liệu chuyên môn:`**).
-   - **Chỉ tiêu đề chỉ mục mới in đậm:** Toàn bộ nội dung tiếp sau dấu hai chấm (:) là chữ in thường, tuyệt đối KHÔNG in đậm cả đoạn.
-   - **Thể thức chữ ký của Văn phòng (Chung cả dự án):**
-     + Tuyệt đối **KHÔNG ghi 'VĂN PHÒNG ĐẢNG UỶ'** phía trên chức danh ký.
-     + Nếu Chánh Văn phòng ký: Ghi trực tiếp **`CHÁNH VĂN PHÒNG`**.
-     + Nếu Phó Chánh Văn phòng ký: Ghi dòng 1 **`K/T CHÁNH VĂN PHÒNG`**, dòng 2 **`PHÓ CHÁNH VĂN PHÒNG`**.
-     + Tên người ký nằm cách chức danh đúng **5 dòng (5 dòng cỡ 14pt)**.
-4. **Quy chuẩn xử lý từng chỉ mục:**
-   * **Tại chỉ mục 1. Thể thức văn bản:**  
-     - *Nếu lỗi ít, không nghiêm trọng:* Không cần liệt kê lặt vặt từng lỗi đánh máy, mà chỉ cần ghi câu chuẩn:  
-       > *"Văn phòng Đảng uỷ đã rà soát, chỉnh sửa trực tiếp trên dự thảo văn bản các lỗi chính tả, chỉnh sửa thể thức văn bản theo đúng Hướng dẫn số 05-HD/VPTW ngày 12/01/2026 của Văn phòng Trung ương Đảng"*
-     - *Nếu sai nhiều hoặc có sai sót nghiêm trọng:* Mới chỉ rõ từng lỗi cụ thể (như sai thẩm quyền ký, áp dụng sai thể loại văn bản, còn viện dẫn cơ quan cấp huyện cũ, thiếu căn cứ pháp lý bắt buộc...).
-   * **Tại chỉ mục 2. Nội dung và số liệu chuyên môn & Phần Kiến nghị đề xuất:**  
-     - Nếu phát hiện nội dung hoặc số liệu có vấn đề (số liệu chưa khớp với Nghị quyết cấp uỷ, mâu thuẫn thời gian, tiến độ trùng ngày nghỉ, chưa rõ cơ quan chủ trì/phối hợp theo nguyên tắc "5 Rõ") thì **tại mục III. Đề xuất, kiến nghị BẮT BUỘC PHẢI CÓ KIẾN NGHỊ ĐỀ XUẤT CỤ THỂ TƯƠNG ỨNG** (kiến nghị Thường trực chỉ đạo cơ quan nào giải trình, điều chỉnh nội dung gì).
+### Bước 3: Nguyên tắc "Không giải trình sáo rỗng"
+- Khi dự thảo gõ nhầm cấp huyện cũ (do sao chép mẫu cũ): **chỉ ghi gọn `"không còn cấp huyện nữa"`** (trừ bối cảnh lịch sử). Tuyệt đối không giải thích dài dòng về mô hình 02 cấp hay việc sáp nhập xã.
+- Khi sửa bỏ `"V/v"` ở trích yếu Công văn: sửa trực tiếp, không giải trình dài dòng.
 
 ---
 
-## III. QUY TRÌNH 2 CHẾ ĐỘ THẨM ĐỊNH
+## II. CHẾ ĐỘ 1: RÀ SOÁT DỰ THẢO LẦN ĐẦU — CHECKLIST 10 ĐIỂM
 
-### Chế độ 1: Thẩm định Sơ bộ (Vòng 1 - Tiếp nhận dự thảo lần đầu)
-1. **Kiểm tra hồ sơ đầu vào:** Có đủ Tờ trình + Dự thảo văn bản không? Có gửi đúng thời hạn quy định không?
-2. **Thực hiện quét lỗi 10 điểm (10-Point Checklist):**
-   * [ ] 1. Đúng loại văn bản với thẩm quyền ban hành chưa?
-   * [ ] 2. Tiêu đề, số hiệu, trích yếu có chuẩn Hướng dẫn 05 không?
-   * [ ] 3. Chuỗi văn bản căn cứ đã chuẩn hóa và cập nhật văn bản mới nhất chưa?
-   * [ ] 4. Bố cục có đủ 3 phần chuẩn (Căn cứ/Đánh giá $\rightarrow$ Chỉ tiêu/Nhiệm vụ $\rightarrow$ Tổ chức thực hiện)?
-   * [ ] 5. Đã loại trừ cấp huyện chưa? (Lưu ý: Nếu còn sót cấp huyện do lỗi đánh máy sao chép từ văn bản cũ, khi thẩm định chỉ cần ghi ngắn gọn là "không còn cấp huyện nữa", không giải thích dài dòng; trừ trường hợp viện dẫn bối cảnh lịch sử huyện cũ, tỉnh cũ, xã cũ).
-   * [ ] 6. Thẩm quyền ký ở Footer đúng chức danh (Bí thư Vũ Thị Thuỳ Trang / Phó Bí thư) chưa?
-   * [ ] 7. Nơi nhận đã đủ các cơ quan liên quan và Lưu VPĐU chưa?
-   * [ ] 8. Văn phong có giữ đúng thể thức chính luận Đảng không?
-   * [ ] 9. Số liệu trong nội dung có mâu thuẫn hoặc chưa rõ nguồn gốc không?
-   * [ ] 10. Tiến độ thời hạn (deadline) giao việc có thực tế và tránh ngày nghỉ không?
-3. **Xuất kết quả:** Xuất tệp dự thảo đã sửa kỹ thuật + Bản **Báo cáo Thẩm định của Văn phòng Đảng uỷ** (chuẩn thể thức không có kính gửi).
+1. [ ] **Thể loại & Thẩm quyền:** Đúng loại văn bản và cấp ký (`T/M ĐẢNG UỶ` / `T/M BAN THƯỜNG VỤ`) chưa?
+2. [ ] **Lỗi cấp huyện cũ:** Có sót "Huyện uỷ", "UBND huyện", "phòng chuyên môn cấp huyện" không? *(Nếu có $\rightarrow$ ghi gọn "không còn cấp huyện nữa".)*
+3. [ ] **Bám sát văn bản cấp trên:** Chuỗi căn cứ, chỉ tiêu, tiến độ đã khớp với văn bản chỉ đạo của Trung ương/Tỉnh uỷ chưa?
+4. [ ] **Khối `Kính gửi`:** Chỉ Công văn (`-CV`), Tờ trình (`-TTr`), Giấy mời (`-GM`) mới có `Kính gửi`; Báo cáo, Kế hoạch, Nghị quyết, Quyết định, Thông báo, Kết luận, Quy chế, Đề án tuyệt đối không có.
+5. [ ] **Kết cấu chia Điều:** Chỉ Quyết định (`-QĐ/ĐU`), Quy chế (`-QC/ĐU`), Quy định (`-QĐi/ĐU`) mới chia Điều; Nghị quyết (`-NQ/ĐU`) tuyệt đối không chia Điều.
+6. [ ] **Trích yếu Công văn:** Cỡ 12 nghiêng dưới Số hiệu, không có `"V/v"`.
+7. [ ] **Chính tả & Ngày tháng:** Đúng dấu `oà`, `uỷ`, `uý`; ngày tháng thân bài dạng số `dd/mm/yyyy`.
+8. [ ] **Giãn dòng, thụt lề & In đậm chỉ mục:** Before 6 pt, After 6 pt, Exactly 18 pt; thụt đầu dòng 1 cm đồng nhất; `1.`, `a)` in đậm đồng bộ trước `:`; gạch đầu dòng `- ` không in đậm.
+9. [ ] **Chữ ký & Nơi nhận:** Không ghi `VĂN PHÒNG ĐẢNG UỶ` trên chức danh ký; dòng chức vụ viết hoa không đậm; `Nơi nhận:` cỡ 14 gạch chân; dùng `"Các chi, đảng bộ trực thuộc Đảng uỷ"`.
+10. [ ] **Số liệu & Thời hạn:** Đối khớp số liệu với Nghị quyết Đại hội I và `tong_quan_xa_cong_hai.md`; kiểm tra hạn hoàn thành không trùng Thứ Bảy/Chủ nhật và rõ cơ quan chủ trì/phối hợp theo nguyên tắc "5 Rõ".
 
 ---
 
-### Chế độ 2: Đối soát Tiếp thu Kết luận (Vòng 2 & Vòng 3 sau cuộc họp)
-Được kích hoạt khi cơ quan chuyên môn gửi lại bản dự thảo đã chỉnh sửa sau cuộc họp Thường trực, Ban Thường vụ hoặc Ban Chấp hành:
-1. **Đầu vào đối soát:**
-   * (A) Dự thảo mới do cơ quan chuyên môn chỉnh sửa.
-   * (B) Thông báo kết luận (hoặc Biên bản cuộc họp) của Thường trực / BTV / BCH tương ứng.
-2. **Thao tác đối chiếu từng điểm:**
-   * Bóc tách từng nội dung chỉ đạo trong Thông báo kết luận (Mục 1, Mục 2, các ý gạch đầu dòng).
-   * Rà soát đối chiếu sang dự thảo mới xem nội dung đó đã được sửa đổi, bổ sung tại Điều nào, Khoản nào, Trang nào.
-3. **Xuất kết quả:** Xuất **Bảng Đối soát Tiếp thu Kết luận**, chỉ rõ:
-   * Các nội dung đã tiếp thu đúng và đủ.
-   * Các nội dung chưa tiếp thu hoặc tiếp thu chưa đầy đủ (kèm lý do cảnh báo).
+## III. CHẾ ĐỘ 2: ĐỐI SOÁT TIẾP THU KẾT LUẬN (VÒNG 2 & VÒNG 3 SAU HỌP)
+
+Kích hoạt khi cơ quan chuyên môn gửi lại dự thảo đã chỉnh sửa sau cuộc họp Thường trực, Ban Thường vụ hoặc Ban Chấp hành:
+1. **Đầu vào:** (A) Dự thảo mới chỉnh sửa; (B) Thông báo kết luận (`-TB/ĐU`) hoặc Kết luận BCH (`-KL/ĐU`) tương ứng.
+2. **Thao tác:** Bóc tách từng ý chỉ đạo trong kết luận $\rightarrow$ dò vị trí tiếp thu cụ thể (Phần, Mục, Khoản, Trang) trong dự thảo mới $\rightarrow$ phân loại **Đạt** / **Chưa đạt** / **Tiếp thu chưa đầy đủ**.
+3. **Đầu ra:** Xuất **Bảng Đối soát Tiếp thu Kết luận** theo mẫu tại [templates/mau_bang_doi_soat_tiep_thu.md](templates/mau_bang_doi_soat_tiep_thu.md), chốt rõ các điểm còn thiếu để cơ quan soạn thảo hoàn thiện trước khi trình ký.
 
 ---
 
-## IV. MẪU BÁO CÁO THẨM ĐỊNH CỦA VĂN PHÒNG ĐẢNG UỶ (DOCX DATA TEMPLATE)
+## IV. QUY CHUẨN RIÊNG KHI CÁN BỘ YÊU CẦU XUẤT BÁO CÁO THẨM ĐỊNH (`-BC/VPĐU`)
 
-```markdown
-┌──────────────────────────────────────────┬──────────────────────────────────────────┐
-│          ĐẢNG UỶ XÃ CÔNG HẢI             │                   ĐẢNG CỘNG SẢN VIỆT NAM │
-│               VĂN PHÒNG                  │         ──────────────────────────────── │
-│                   *                      │         Công Hải, ngày   tháng   năm 2026│
-│          Số      -BC/VPĐU                │                                          │
-└──────────────────────────────────────────┴──────────────────────────────────────────┘
-
-                                    BÁO CÁO
-              kết quả thẩm định dự thảo [Tên văn bản]
-                 do [Tên cơ quan soạn thảo] trình
-
-    Căn cứ Quy chế làm việc số 01-QC/ĐU ngày 02/7/2025 của Ban Chấp hành Đảng bộ xã Công Hải khoá I và phân công của Thường trực Đảng uỷ, Văn phòng Đảng uỷ đã tiến hành thẩm định hồ sơ dự thảo [Tên văn bản] kèm theo Tờ trình số [Số ký hiệu] ngày [dd/mm/yyyy] của [Cơ quan soạn thảo]. Kết quả thẩm định cụ thể như sau:
-
-    I. TỔNG QUAN HỒ SƠ THẨM ĐỊNH
-    - Cơ quan trình: [Uỷ ban nhân dân xã / Ban Xây dựng Đảng / Uỷ ban Kiểm tra / MTTQ xã].
-    - Tên văn bản dự thảo: [Tên chính xác của văn bản dự thảo].
-    - Thành phần hồ sơ gửi kèm: Tờ trình số ...; dự thảo [Tên văn bản]; bản tổng hợp ý kiến tham gia của các ban ngành, chi bộ trực thuộc (nếu có).
-
-    II. KẾT QUẢ THẨM ĐỊNH
-    1. Thể thức văn bản:
-    Văn phòng Đảng uỷ đã rà soát, chỉnh sửa trực tiếp trên dự thảo văn bản các lỗi chính tả, chỉnh sửa thể thức văn bản theo đúng Hướng dẫn số 05-HD/VPTW ngày 12/01/2026 của Văn phòng Trung ương Đảng
-    *(Trường hợp phát hiện sai sót nghiêm trọng hoặc sai nhiều thì bổ sung: Riêng đối với một số nội dung sai sót lớn, đề nghị cơ quan tham mưu rút kinh nghiệm: [nêu rõ lỗi sai thẩm quyền đề ký, áp dụng sai thể loại; nếu còn sót cấp huyện do lỗi đánh máy copy-paste thì chỉ cần ghi ngắn gọn: "không còn cấp huyện nữa", không giải thích dài dòng]).*
-
-    2. Nội dung và số liệu chuyên môn:
-    - Về sự phù hợp với chủ trương của Đảng uỷ: Dự thảo cơ bản bám sát Nghị quyết Đại hội Đảng bộ xã và các chỉ đạo trọng tâm của Ban Thường vụ Tỉnh uỷ...
-    - Về các nội dung cần lưu ý, làm rõ:
-      + Chỉ tiêu [Tên chỉ tiêu] tại Mục [X]: Dự thảo đề xuất chỉ tiêu [A], tuy nhiên theo Nghị quyết số [B] của Đảng uỷ thì chỉ tiêu này là [C]. Cơ quan tham mưu cần giải trình rõ cơ sở xác định.
-      + Về tiến độ thực hiện: Thời hạn hoàn thành tại Mục [Y] ấn định ngày [dd/mm/yyyy] (trùng ngày Chủ nhật), cần điều chỉnh sang ngày làm việc kế tiếp.
-      + Về cơ chế phối hợp: Nội dung tại Mục [Z] liên quan đến nhiệm vụ của [Tên cơ quan] nhưng phần Tổ chức thực hiện chưa phân công trách nhiệm phối hợp cụ thể.
-
-    III. ĐỀ XUẤT, KIẾN NGHỊ
-    Trên cơ sở kết quả thẩm định, Văn phòng Đảng uỷ kính trình Thường trực Đảng uỷ:
-    1. Đối với thể thức: Dự thảo văn bản đã được Văn phòng Đảng uỷ trực tiếp chuẩn hóa, hoàn thiện theo Hướng dẫn số 05-HD/VPTW.
-    2. Đối với nội dung và số liệu chuyên môn: Đề nghị Thường trực Đảng uỷ chỉ đạo [Cơ quan soạn thảo]:
-       - Rà soát, chuẩn hóa lại chỉ tiêu [Tên chỉ tiêu] bảo đảm thống nhất tuyệt đối với Nghị quyết số [B] của Đảng uỷ.
-       - Điều chỉnh thời hạn hoàn thành tại Mục [Y] sang ngày [dd/mm/yyyy] để bảo đảm tính khả thi trong tổ chức thực hiện.
-       - Bổ sung rõ trách nhiệm phối hợp của [Tên cơ quan] tại phần Tổ chức thực hiện.
-    3. Về điều kiện trình: Kính đề nghị Thường trực Đảng uỷ [thống nhất đưa vào nội dung họp giao ban tuần / yêu cầu cơ quan soạn thảo giải trình, hoàn thiện trước khi đưa ra hội nghị Ban Thường vụ Đảng uỷ]./.
-
-┌──────────────────────────────────────────┬──────────────────────────────────────────┐
-│ Nơi nhận:                                │                   K/T CHÁNH VĂN PHÒNG    │
-│ - Thường trực Đảng uỷ;                   │                   PHÓ CHÁNH VĂN PHÒNG    │
-│ - Ban Thường vụ Đảng uỷ;                 │                                          │
-│ - [Cơ quan soạn thảo];                   │         (cách đúng 5 dòng cỡ 14pt)       │
-│ - Lưu VPĐU.                              │                                          │
-│                                          │                       Ngô Hoàng Việt     │
-└──────────────────────────────────────────┴──────────────────────────────────────────┘
-```
-
----
-
-## V. MẪU BẢNG ĐỐI SOÁT TIẾP THU KẾT LUẬN (RECONCILIATION TEMPLATE)
-
-```markdown
-# BẢNG ĐỐI SOÁT TIẾP THU Ý KIẾN KẾT LUẬN
-**Dự thảo: [Tên văn bản]**  
-*(Đối chiếu Dự thảo mới với Thông báo Kết luận số [Số]-TB/ĐU ngày [dd/mm/yyyy] của [Thường trực/BTV])*
-
-| STT | Nội dung chỉ đạo tại Thông báo Kết luận | Kết quả tiếp thu trong Dự thảo mới | Đánh giá của Văn phòng |
-| :---: | :--- | :--- | :---: |
-| 1 | Bổ sung giải trình nguyên nhân hồ sơ trễ hạn dịch vụ công. | Đã bổ sung tại Điểm 1.2, Khoản 1, Mục I (Trang 3). | **Đạt** |
-| 2 | Điều chỉnh số liệu tỷ lệ học sinh ra lớp đến thời điểm hiện tại. | Đã cập nhật số liệu đạt 98,2% theo báo cáo Phòng VH-XH. | **Đạt** |
-| 3 | Giao Ban Xây dựng Đảng rà soát vị trí việc làm sau sáp nhập. | Đã bổ sung thành nhiệm vụ riêng tại Khoản 2, Mục II (Trang 6). | **Đạt** |
-| 4 | Rút ngắn thời hạn hoàn thành trước ngày 24/9/2026. | Dự thảo vẫn để thời hạn ngày 30/9/2026, chưa sửa. | ⚠️ **Chưa đạt** *(Đề nghị sửa ngay)* |
-
-**Nhận xét chung:** Cơ quan soạn thảo đã tiếp thu 3/4 nội dung kết luận. Đề nghị cơ quan soạn thảo cập nhật lại thời hạn tại STT 4 trước khi trình đồng chí Bí thư ký ban hành.
-```
-
----
-
-## VI. QUY TẮC PHẢN HỒI KHI XUẤT FILE WORD (TIẾT KIỆM TOKEN)
-* **Tuyệt đối KHÔNG in lại toàn văn Báo cáo Thẩm định hay Dự thảo vào khung chat:** Sau khi gọi engine sinh tệp Word `.docx` tại `van_ban_du_thao/2026/Bao_cao/`, không sao chép lại toàn bộ văn bản vào tin nhắn phản hồi. Việc này gây lãng phí token output rất lớn và làm phình to context window.
-* **Cấu trúc phản hồi chuẩn mực trong khung chat BẮT BUỘC chỉ gồm 3 phần tinh gọn:**
-  1. **Bảng tóm tắt kết quả thẩm định:** Bảng Markdown tóm tắt: Tình trạng thể thức (Đạt/Đã sửa trực tiếp), Tình trạng số liệu & chuyên môn (Đạt/Cần lưu ý), Các điểm mâu thuẫn phát hiện (nếu có).
-  2. **Các kiến nghị, đề xuất cốt lõi:** Đề xuất Thường trực/Lãnh đạo cho ý kiến hoặc yêu cầu cơ quan soạn thảo giải trình.
-  3. **Đường dẫn tệp Word (.docx):** Đường link Markdown clickable đến tệp `.docx` Báo cáo Thẩm định và Dự thảo hoàn chỉnh để cán bộ mở trực tiếp trên máy tính.
-* **Ngoại lệ duy nhất:** Chỉ in toàn văn khi cán bộ có yêu cầu rõ ràng bằng câu lệnh.
-
-## VII. QUY CHUẨN ĐẶT TÊN FILE BÁO CÁO THẨM ĐỊNH (.DOCX)
-Tên tệp Word Báo cáo Thẩm định xuất ra thư mục `van_ban_du_thao/[Năm]/Bao_cao/` BẮT BUỘC áp dụng quy tắc đặt tên tiếng Việt rút gọn súc tích:
-- **Cấu trúc:** `BC thẩm định [Tên văn bản rút gọn] [Cơ quan: ĐU].docx`
-- **Ví dụ mẫu:**
-  * `BC thẩm định KH CĐS ĐU.docx` (Báo cáo thẩm định Kế hoạch chuyển đổi số Đảng uỷ)
-  * `BC thẩm định Đề án sắp xếp cán bộ ĐU.docx`
-  * `BC thẩm định NQ phát triển KTXH 2026 ĐU.docx`
-- **Lưu ý bắt buộc:** Cấp Tỉnh uỷ ghi **`TU`**, cấp Đảng uỷ xã ghi **`ĐU`**, Văn phòng ghi **`VPĐU`**.
-
----
-
-## VIII. DANH MỤC LỖI THỂ THỨC THƯỜNG GẶP KHI THẨM ĐỊNH (CHECKLIST RÀ SOÁT NHANH)
-
-Khi thực hiện **Tầng 1 (Thể thức văn bản)**, rà soát ưu tiên 8 lỗi phổ biến sau:
-1. **Lỗi cấp huyện cũ:** Xuất hiện "Huyện uỷ", "UBND huyện Thuận Bắc", "phòng chuyên môn cấp huyện" → ghi ngắn gọn **"không còn cấp huyện nữa"** (theo AGENTS.md).
-2. **Lỗi "V/v" trong Trích yếu Công văn:** Công văn Đảng **tuyệt đối không dùng chữ "V/v"** đầu trích yếu.
-3. **Lỗi chính tả khối Đảng:** Dùng sai dấu `òa, ủy, úy` thay vì **`oà, uỷ, uý`** (`Đảng ủy` → `Đảng uỷ`, `Ủy ban` → `Uỷ ban`, `Khánh Hòa` → `Khánh Hoà`).
-4. **Lỗi khối `Kính gửi` sai thể loại:** **Chỉ Công văn (`-CV`) và Tờ trình (`-TTr`) mới có `Kính gửi`**. Báo cáo, Kế hoạch, Thông báo, Kết luận, Nghị quyết, Quyết định, Chỉ thị tuyệt đối **không** có `Kính gửi`.
-5. **Lỗi ngày tháng bằng chữ trong thân bài:** Ghi `"ngày... tháng... năm..."` thay vì định dạng số `dd/mm/yyyy`.
-6. **Lỗi chia Điều trong Nghị quyết / Chỉ thị:** Nghị quyết (`-NQ/ĐU`) và Chỉ thị (`-CT/ĐU`) **không chia Điều**; chỉ Quyết định (`-QĐ/ĐU`) mới chia Điều.
-7. **Lỗi Footer chữ ký & Nơi nhận:** Dòng thẩm quyền (`T/M BAN THƯỜNG VỤ`, `BÍ THƯ`) phải đúng cỡ **14pt** (không phải 13.5pt); `"Nơi nhận:"` cỡ **14pt, có gạch chân**; không ghi `"VĂN PHÒNG ĐẢNG UỶ"` phía trên chức danh ký; dòng chức vụ (`BÍ THƯ`, `PHÓ BÍ THƯ`) viết hoa, không đậm.
-8. **Lỗi giãn dòng & thụt lề:** Thân bài phải thống nhất `Before 6pt, After 6pt, Exactly 18pt`, thụt đầu dòng `1cm` cho mọi đoạn, chỉ mục và gạch đầu dòng; gạch đầu dòng (`- `) không in đậm.
-
+Khi cán bộ xác nhận cần xuất Báo cáo thẩm định chính thức:
+1. **Header Cột 1:** Dòng 1 `ĐẢNG UỶ XÃ CÔNG HẢI` (in hoa đứng), Dòng 2 `VĂN PHÒNG` (in hoa đứng đậm); **tuyệt đối không ghi `VĂN PHÒNG ĐẢNG UỶ`**. Ký hiệu: `Số      -BC/VPĐU`.
+2. **Tuyệt đối không có khối `Kính gửi`:** Cơ quan nhận ghi tại khối `Nơi nhận:` cuối trang.
+3. **Không ghi chữ `"Tầng 1"`, `"Tầng 2"` vào văn bản:** Trình bày bằng chỉ mục in đậm **`1. Thể thức văn bản:`** và **`2. Nội dung và số liệu chuyên môn:`**.
+4. **Mục `1. Thể thức văn bản:`:** Dùng đúng câu chuẩn tổng quát:  
+   > *"Văn phòng Đảng uỷ đã rà soát, chỉnh sửa trực tiếp trên dự thảo văn bản các lỗi chính tả, chỉnh sửa thể thức văn bản theo đúng Hướng dẫn số 05-HD/VPTW ngày 12/01/2026 của Văn phòng Trung ương Đảng."*  
+   *(Không thêm chú thích kỹ thuật trong ngoặc đơn; chỉ nêu chi tiết khi có sai sót nghiêm trọng như sai thẩm quyền ký, sai thể loại, còn sót cấp huyện cũ).*
+5. **Mục `III. Đề xuất, kiến nghị:`** Bắt buộc có kiến nghị cụ thể bám sát từng vấn đề nêu tại mục `2. Nội dung và số liệu chuyên môn:`.
+6. **Chữ ký mặc định Văn phòng Đảng uỷ:** **`K/T CHÁNH VĂN PHÒNG`** (in hoa đậm) $\rightarrow$ `PHÓ CHÁNH VĂN PHÒNG` (viết hoa không đậm) $\rightarrow$ cách 5 dòng 14 pt $\rightarrow$ **`Ngô Hoàng Việt`** (đậm).
+7. **Tên tệp đầu ra (`van_ban_du_thao/[Năm]/Bao_cao/`):** `BC thẩm định [Tên văn bản rút gọn] ĐU.docx` (vd: `BC thẩm định KH CĐS ĐU.docx`). Phản hồi chat tinh gọn 3 phần, không in lại toàn văn.

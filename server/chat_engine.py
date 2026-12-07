@@ -3,24 +3,23 @@
 """
 server/chat_engine.py
 =====================
-BỘ ĐIỀU PHỐI HỘI THOẠI — trái tim của giao diện chat.
+BỘ ĐIỀU PHỐI HỘI THOẠI — trái tim của giao diện chat (Web SSE & Zalo).
 
 Luồng xử lý 1 tin nhắn:
-  1. Nếu đang có dự thảo chờ duyệt và cán bộ bấm/gõ "Duyệt" -> xuất Word.
+  1. Nếu đang có dự thảo chờ duyệt và cán bộ bấm/gõ "Duyệt" / "Xuất kèm BC thẩm định" -> hậu kiểm & xuất Word.
   2. Nếu cán bộ bấm/gõ "Huỷ" -> bỏ dự thảo.
-  3. Ngược lại: phân loại câu lệnh (DeepSeek, dự phòng bằng từ khoá)
-       - wf1/wf2/wf3/wf4 -> chạy nghiệp vụ, tóm tắt kết quả, hiện cảnh báo số liệu,
+  3. Ngược lại: phân loại câu lệnh (AI, dự phòng bằng từ khoá)
+       - wf1/wf2/wf3/wf4 -> chạy nghiệp vụ, hậu kiểm doc_linter, tóm tắt kết quả,
                             giữ dự thảo ở trạng thái CHỜ DUYỆT (Human-in-the-Loop).
-       - chinh_sua       -> sửa dự thảo đang chờ duyệt theo lệnh.
-       - tro_chuyen      -> trả lời tự do.
-
-Phiên làm việc lưu trong bộ nhớ (chạy local 1 người dùng).
+       - soan_thao       -> soạn thảo văn bản Đảng theo Nhịp độ Kiểu 3 + doc_linter.
+       - chinh_sua       -> sửa dự thảo đang chờ duyệt theo lệnh + doc_linter.
+       - tro_chuyen      -> trả lời tự do có Hybrid RAG + Agentic Multi-Step Tool-Calling (tối đa 3 vòng).
 """
 
 import json
-import logging
 import re
 import time
+import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -30,6 +29,7 @@ from urllib.parse import quote
 from scripts.export_docx import export_party_document
 from server.ai_connector import default_ai_client
 from server.config import BASE_DIR
+from server.logger import get_logger
 from server.prompts.chat_mode import CHAT_SYSTEM_PROMPT
 from server.prompts.intent_router import get_intent_messages, get_revise_messages
 from server.services.knowledge_loader import (
@@ -37,17 +37,17 @@ from server.services.knowledge_loader import (
     get_core_rules,
     get_local_knowledge_summary,
 )
+from server.utils.text_processing import normalize_party_doc_type as _normalize_doc_type
 from server.workflows.wf1_synthesizer import analyze_weekly_reports, generate_weekly_report_docx
 from server.workflows.wf2_conclusions import analyze_meeting_notes, generate_meeting_conclusion_docx
 from server.workflows.wf3_dispatch import analyze_provincial_directive, generate_dispatch_docx
 from server.workflows.wf4_appraisal import analyze_agency_draft, generate_appraisal_documents
 
-from server.logger import get_logger
-
 logger = get_logger("chat_engine")
 
-MAX_INPUT_CHARS = 35000      # Giới hạn độ dài văn bản an toàn cho context window (tránh quá tải CPU)
+MAX_INPUT_CHARS = 35000      # Giới hạn độ dài văn bản an toàn cho context window
 MAX_CHAT_ATTACH_CHARS = 20000
+MAX_AGENTIC_TOOL_ROUNDS = 3  # Số vòng gọi công cụ tối đa trong Agentic Loop
 
 WORKFLOWS = {
     "wf3_giao_viec": "Tham mưu Công văn giao việc (-CV/ĐU)",
@@ -65,15 +65,24 @@ CATEGORY_LABELS = {
 
 NEED_INPUT_HINT = {
     "wf3_giao_viec": "văn bản chỉ đạo của Tỉnh uỷ / UBND tỉnh",
-    "wf1_tong_hop_bao_cao": "các báo cáo tuần của UBND xã, Ban Xây dựng Đảng, UBKT, MTTQ...",
+    "wf1_tong_hop_bao_cao": "các báo cáo của UBND xã (bắt buộc) và Ban Xây dựng Đảng, UBKT, MTTQ...",
     "wf2_thong_bao_ket_luan": "ghi chép / biên bản cuộc họp (hoặc dán trực tiếp nội dung kết luận vào khung chat)",
     "wf4_tham_dinh": "dự thảo văn bản do cơ quan chuyên môn gửi",
 }
 
-CONFIRM_RE = re.compile(r"^(ok|oke|được|đồng ý|duyệt|xuất|xuất word|xuất file|giữ nguyên|tiếp tục|chốt)\b", re.IGNORECASE)
+# Quan trọng: kiểm tra CONFIRM_WITH_BC_RE TRƯỚC CONFIRM_RE vì đều có thể bắt đầu bằng "xuất"
+CONFIRM_WITH_BC_RE = re.compile(
+    r"(?:xuất\s*kèm|kèm|xuất\s*cả|có\s*xuất|xuất\s*thêm|thêm)\s*(?:báo\s*cáo|bc)\s*thẩm\s*định",
+    re.IGNORECASE,
+)
+CONFIRM_RE = re.compile(
+    r"^(ok|oke|được|đồng ý|duyệt|xuất|xuất word|xuất file|giữ nguyên|tiếp tục|chốt)\b",
+    re.IGNORECASE,
+)
 CANCEL_RE = re.compile(r"^(huỷ|hủy|thôi|bỏ qua|không cần)\b", re.IGNORECASE)
 
-from server.utils.text_processing import normalize_party_doc_type as _normalize_doc_type
+# Các thể loại lớn/nhạy cảm áp dụng Nhịp độ Kiểu 3 (chốt khung & đối soát số liệu trước khi xuất nếu thiếu nguồn)
+HEAVY_DOC_TYPES = {"KH", "CTR", "NQ", "DA", "ĐA", "QC", "QDI", "PA", "BC_THANG"}
 
 SESSION_TTL_SECONDS = 4 * 3600  # 4 giờ
 MAX_SESSIONS = 50
@@ -95,7 +104,6 @@ def _cleanup_old_sessions() -> None:
     for sid in expired:
         del SESSIONS[sid]
 
-    # Nếu vẫn vượt quá MAX_SESSIONS, xoá bớt các session cũ nhất
     if len(SESSIONS) > MAX_SESSIONS:
         sorted_sids = sorted(SESSIONS.keys(), key=lambda k: SESSIONS[k].get("last_active", 0))
         for sid in sorted_sids[:(len(SESSIONS) - MAX_SESSIONS)]:
@@ -146,7 +154,6 @@ def get_session(session_id: Optional[str]) -> Tuple[str, Dict[str, Any]]:
             }
     else:
         SESSIONS[session_id]["last_active"] = now_ts
-        # Đồng bộ từ DB nếu DB có attachments mà memory chưa có (do upload ở worker khác)
         if not SESSIONS[session_id].get("attachments"):
             try:
                 from server.services import db_service
@@ -193,18 +200,13 @@ def clear_session_history(session_id: str, delete_logs_in_db: bool = True) -> bo
         return False
     if session_id in SESSIONS:
         s = SESSIONS[session_id]
-        s["history"] = []
-        s["attachments"] = []
-        s["pending"] = None
-        s["awaiting"] = None
-        _sync_session_to_db(session_id, s)
     else:
         _, s = get_session(session_id)
-        s["history"] = []
-        s["attachments"] = []
-        s["pending"] = None
-        s["awaiting"] = None
-        _sync_session_to_db(session_id, s)
+    s["history"] = []
+    s["attachments"] = []
+    s["pending"] = None
+    s["awaiting"] = None
+    _sync_session_to_db(session_id, s)
 
     if delete_logs_in_db:
         try:
@@ -229,7 +231,6 @@ def add_attachment(session_id: Optional[str], routing_result: Dict[str, Any]) ->
         "saved_path": routing_result.get("saved_path", ""),
         "used": False,
     }
-    # Tự động loại bỏ tệp cũ trùng tên trong phiên làm việc để chống tích luỹ nhân bản
     s["attachments"] = [a for a in s["attachments"] if a["name"] != att["name"]]
     s["attachments"].append(att)
     _sync_session_to_db(session_id, s)
@@ -245,11 +246,19 @@ def remove_attachment(session_id: str, attachment_id: str) -> bool:
 
 
 # ==============================================================================
-# TIỆN ÍCH
+# TIỆN ÍCH & PROMPT ĐỘNG
 # ==============================================================================
 
 def _cell(value: Any) -> str:
     return str(value or "").replace("|", "/").replace("\n", " ").strip()
+
+
+def _strip_accents(text: str) -> str:
+    if not text:
+        return ""
+    s = str(text).replace("đ", "d").replace("Đ", "D")
+    nfkd = unicodedata.normalize("NFKD", s)
+    return "".join(ch for ch in nfkd if not unicodedata.combining(ch)).lower()
 
 
 def _download_url(abs_path: str) -> str:
@@ -267,7 +276,18 @@ def _reply(session: Dict[str, Any], text: str, **extra) -> Dict[str, Any]:
     return out
 
 
-DRAFT_SYSTEM_PROMPT = """Bạn là Chuyên viên ảo — Trợ lý AI Tham mưu Tổng hợp, Văn thư và Soạn thảo văn bản chuyên nghiệp của Văn phòng Đảng uỷ xã Công Hải, tỉnh Khánh Hoà (trực thuộc trực tiếp Tỉnh uỷ Khánh Hoà theo mô hình chính quyền địa phương 02 cấp).
+def _build_draft_system_prompt(now: Optional[datetime] = None) -> str:
+    """
+    Sinh System Prompt soạn thảo văn bản Đảng với ngày/tháng/năm ĐỘNG theo thời điểm hiện hành
+    (không hardcode tháng/năm cố định).
+    """
+    cur = now or datetime.now()
+    month_str = f"{cur.month:02d}" if cur.month <= 2 else str(cur.month)
+    year_int = cur.year
+    dia_danh_mau = f"Công Hải, ngày   tháng {month_str} năm {year_int}"
+    phu_luc_ngay_mau = f"ngày     tháng {month_str} năm {year_int}"
+
+    return f"""Bạn là Chuyên viên ảo — Trợ lý AI Tham mưu Tổng hợp, Văn thư và Soạn thảo văn bản chuyên nghiệp của Văn phòng Đảng uỷ xã Công Hải, tỉnh Khánh Hoà (trực thuộc trực tiếp Tỉnh uỷ Khánh Hoà theo mô hình chính quyền địa phương 02 cấp).
 
 Nhiệm vụ: Căn cứ vào yêu cầu chỉ đạo của cán bộ, tài liệu đính kèm và dữ liệu thực chứng RAG (nếu có), hãy soạn thảo văn bản Đảng hoàn chỉnh, sâu sắc, chuẩn mực cao nhất theo Hướng dẫn số 05-HD/VPTW ngày 12/01/2026 của Văn phòng Trung ương Đảng.
 
@@ -275,100 +295,89 @@ Nhiệm vụ: Căn cứ vào yêu cầu chỉ đạo của cán bộ, tài liệ
 NGUYÊN TẮC BẮT BUỘC SỐ 1: BÁM SÁT TOÀN VĂN VĂN BẢN CẤP TRÊN (GROUND TRUTH FIDELITY)
 ================================================================================
 1. **BẢO ĐẢM ĐẦY ĐỦ CÁC NHÓM NHIỆM VỤ TRỌNG TÂM:**
-   - Khi tham mưu văn bản triển khai văn bản cấp trên (Nghị quyết, Kế hoạch, Chỉ thị của Tỉnh uỷ/UBND tỉnh): Nếu văn bản cấp trên có N nhóm nhiệm vụ trọng tâm (ví dụ: 08 nhóm nhiệm vụ CCHC), bản Kế hoạch của xã BẮT BUỘC PHẢI CHUYỂN HOÁ ĐỦ N NHÓM NHIỆM VỤ TƯƠNG ỨNG. Tuyệt đối không được tóm lược hời hợt hoặc gộp bớt làm mất nhiệm vụ chính trị của cấp trên.
-2. **BẮT BUỘC CÓ PHỤ LỤC DANH MỤC NHIỆM VỤ (BẢNG 6 RÕ - 1 XUYÊN SUỐT):**
-   - Nếu văn bản cấp trên có phân công nhiệm vụ hoặc có bảng phụ lục, bản Kế hoạch của Đảng uỷ xã BẮT BUỘC PHẢI CÓ PHỤ LỤC DANH MỤC NHIỆM VỤ TRỌNG TÂM đính kèm theo nguyên tắc "6 rõ - 1 xuyên suốt" (STT, Tên nhiệm vụ, Bộ phận chủ trì, Bộ phận phối hợp, Sản phẩm/Chỉ tiêu chính, Thời hạn, Nguồn lực).
-   - Phụ lục BẮT BUỘC được đưa vào trường riêng "phu_luc" (hoặc nếu để trong "noi_dung" thì bắt đầu bằng từ khoá "PHỤ LỤC") dưới dạng bảng Markdown chuẩn (| STT | Nhiệm vụ | ... |) để hệ thống tự động chèn dấu ngắt trang (PageBreak) độc lập và đặt sau phần ký của Ban Thường vụ Đảng uỷ.
+   - Khi tham mưu văn bản triển khai văn bản cấp trên (Nghị quyết, Kế hoạch, Chương trình của Tỉnh uỷ/UBND tỉnh): Nếu văn bản cấp trên có N nhóm nhiệm vụ trọng tâm, bản dự thảo của xã BẮT BUỘC PHẢI CHUYỂN HOÁ ĐỦ N NHÓM NHIỆM VỤ TƯƠNG ỨNG.
+2. **BẮT BUỘC CÓ PHỤ LỤC DANH MỤC NHIỆM VỤ (BẢNG 6 RÕ) KHI TRIỂN KHAI KẾ HOẠCH/CHƯƠNG TRÌNH:**
+   - Đưa vào trường riêng "phu_luc" dưới dạng bảng Markdown chuẩn (| STT | Nhiệm vụ | Bộ phận chủ trì | Bộ phận phối hợp | Sản phẩm / Chỉ tiêu chính | Thời hạn | Nguồn lực |) để tự động ngắt trang sau phần ký.
+   - Đồng thời, nếu văn bản có giao nhiệm vụ cụ thể cho cơ quan/đơn vị, điền danh sách cấu trúc vào trường `"tasks_5_ro"` để đồng bộ tự động vào Sổ Nhiệm vụ 5 Rõ.
 3. **TÔN TRỌNG 100% CHỈ TIÊU ĐỊNH LƯỢNG:**
-   - Kế thừa chính xác các chỉ tiêu %, mốc thời gian, số lượng từ văn bản gốc (ví dụ: giảm 10% họp, 15% văn bản; 90% nhiệm vụ đúng hạn; 100% thu nộp đảng phí điện tử; 95% tài sản số...). Tuyệt đối KHÔNG tự sáng tác, bịa đặt chỉ tiêu ngoài văn bản.
+   - Kế thừa chính xác các chỉ tiêu %, mốc thời gian, số lượng từ văn bản gốc. Tuyệt đối KHÔNG tự bịa đặt số liệu ngoài văn bản.
 4. **QUY TẮC 'HỎI LẠI KHI CHƯA RÕ — NẮM VỮNG RỒI MỚI VIẾT':**
-   - Nếu cán bộ yêu cầu triển khai một văn bản cấp trên cụ thể nhưng trong dữ liệu RAG và tài liệu đính kèm HOÀN TOÀN CHƯA CÓ văn bản đó: BẮT BUỘC phải dừng lại, thông báo rõ ràng là hệ thống chưa lưu trữ văn bản nguồn và đề nghị cán bộ cung cấp tệp hoặc số hiệu/ngày ban hành để nạp vào hệ thống; TUYỆT ĐỐI KHÔNG ĐƯỢC TỰ SUY ĐOÁN BỊA ĐẶT NỘI DUNG.
+   - Nếu thiếu văn bản nguồn cấp trên hoặc thiếu số liệu trọng yếu, không suy đoán bịa đặt.
 
 ================================================================================
-NGUYÊN TẮC BẮT BUỘC SỐ 2: BỘ MÁY CHÍNH QUYỀN 02 CẤP & CHUẨN THẨM QUYỀN
+NGUYÊN TẮC BẮT BUỘC SỐ 2: BỘ MÁY CHÍNH QUYỀN 02 CẤP, TỔ CHỨC ĐẢNG & THẨM QUYỀN
 ================================================================================
 1. **Mô hình chính quyền địa phương 02 cấp:** Cấp tỉnh (Khánh Hoà) -> Cấp xã (Công Hải). HOÀN TOÀN KHÔNG CÒN CẤP HUYỆN.
-2. **Chuẩn thẩm quyền khối cơ quan cấp tỉnh:**
-   - Cấp tỉnh chỉ có: Ban Tổ chức Tỉnh uỷ, Cơ quan Uỷ ban Kiểm tra Tỉnh uỷ, Ban Tuyên giáo Tỉnh uỷ, Ban Nội chính Tỉnh uỷ, Văn phòng Tỉnh uỷ, UBND tỉnh.
-   - TUYỆT ĐỐI KHÔNG CÓ "Ban Xây dựng Đảng Tỉnh uỷ".
-3. **Chuẩn phân vai 5 cơ quan chuyên môn cấp xã:**
-   - **Văn phòng Đảng uỷ (VPĐU):** Đầu mối thường trực CCHC, chuyển đổi số cấp uỷ; Hệ điều hành tác nghiệp, chữ ký số chuyên dùng, Sổ tay đảng viên điện tử, đảng phí điện tử; quản lý tài chính, số hoá hồ sơ tài sản; tổng hợp báo cáo gửi Tỉnh uỷ trước 15/12 hằng năm.
-   - **Ban Xây dựng Đảng xã:** Rà soát bộ máy, vị trí việc làm; tiêu chí năng lực số, đào tạo bồi dưỡng cán bộ; nghiệp vụ 03 TTHC Đảng về tổ chức, đảng viên (theo KH 73-KH/TU); tuyên truyền, nhân rộng mô hình điển hình.
-   - **Uỷ ban Kiểm tra Đảng uỷ xã (UBKT):** Tăng cường kỷ luật, kỷ cương; kiểm tra, giám sát dựa trên dữ liệu, tiến độ, sản phẩm thực tế; theo dõi kiến nghị sau kiểm tra; phòng chống tham nhũng, lãng phí, tiêu cực.
-   - **Uỷ ban nhân dân xã (UBND):** Cơ quan chính quyền cùng cấp; phối hợp hạ tầng CNTT, an ninh mạng, liên thông quy trình công tác cấp uỷ - chính quyền; bố trí kinh phí hỗ trợ.
-   - **Uỷ ban MTTQ và các đoàn thể xã:** Giám sát, phản biện xã hội, tiếp nhận ý kiến của nhân dân, đoàn viên.
-   - **Các chi bộ trực thuộc (08 thôn, trường học, trạm y tế, công an, quân sự):** Sinh hoạt chi bộ số, thu nộp đảng phí điện tử, tinh giản báo cáo giấy.
-4. **Không báo cáo vượt cấp:** Các cơ quan chuyên môn cấp xã chỉ báo cáo Ban Thường vụ / Thường trực Đảng uỷ xã; tuyệt đối không báo cáo trực tiếp lên Ban Thường vụ Tỉnh uỷ. Ban Thường vụ Đảng uỷ xã là đầu mối ký gửi báo cáo lên Tỉnh uỷ.
-5. **Thẩm quyền ký chuẩn:**
-   - Ban Thường vụ Đảng uỷ: T/M BAN THƯỜNG VỤ, Bí thư Vũ Thị Thuỳ Trang hoặc Phó Bí thư Nguyễn Xuân Hoàng.
-   - Ban Chấp hành Đảng bộ: T/M ĐẢNG UỶ, Bí thư Vũ Thị Thuỳ Trang.
-   - Văn phòng Đảng uỷ: K/T CHÁNH VĂN PHÒNG (hoặc PHÓ CHÁNH VĂN PHÒNG) - Ngô Hoàng Việt.
-6. **08 thôn chính thức:** Bình Tiên, Ma Trai, Suối Vang, Phước Chiến, Động Thông, Hiệp Kiết, Kà Rôm, Suối Giếng.
+2. **Chuẩn thẩm quyền khối cơ quan cấp tỉnh:** Ban Tổ chức Tỉnh uỷ, Uỷ ban Kiểm tra Tỉnh uỷ, Ban Tuyên giáo và Dân vận Tỉnh uỷ, Ban Nội chính Tỉnh uỷ, Văn phòng Tỉnh uỷ, UBND tỉnh. Tuyệt đối không có "Ban Xây dựng Đảng Tỉnh uỷ".
+3. **Tổ chức Đảng trực thuộc Đảng uỷ xã:** Tổng **22 chi bộ + 01 Đảng bộ Quân sự** (gọi chung là **"các tổ chức Đảng"** hoặc **"các chi, đảng bộ trực thuộc Đảng uỷ"**), tổng 382 đảng viên, 08 thôn chính thức (Bình Tiên, Ma Trai, Suối Vang, Phước Chiến, Động Thông, Hiệp Kiết, Kà Rôm, Suối Giếng), biên chế 72 cán bộ.
+4. **Chuẩn phân vai 5 cơ quan chuyên môn cấp xã:**
+   - **Văn phòng Đảng uỷ (VPĐU):** Tham mưu tổng hợp, nội chính, CCHC/CĐS cấp uỷ, văn thư lưu trữ, theo dõi đôn đốc.
+   - **Ban Xây dựng Đảng:** Tổ chức cán bộ, phát triển đảng viên, bảo vệ chính trị nội bộ, tuyên giáo, học tập nghị quyết.
+   - **Cơ quan Uỷ ban Kiểm tra Đảng uỷ (UBKT):** Kiểm tra, giám sát, thi hành kỷ luật Đảng, phòng chống tham nhũng, lãng phí, tiêu cực.
+   - **Uỷ ban nhân dân xã (UBND):** Kinh tế - xã hội, ngân sách, đất đai, hạ tầng, an ninh quốc phòng, dịch vụ công, CĐS chính quyền.
+   - **Cơ quan UBMTTQVN xã:** Đại đoàn kết, dân vận, dân tộc, tôn giáo, giám sát phản biện xã hội, các đoàn thể.
+5. **Không báo cáo vượt cấp:** Các cơ quan cấp xã chỉ báo cáo Ban Thường vụ / Thường trực Đảng uỷ xã.
+6. **Thẩm quyền ký chuẩn:**
+   - Ban Thường vụ Đảng uỷ: `T/M BAN THƯỜNG VỤ` / `BÍ THƯ` — `Vũ Thị Thuỳ Trang` (hoặc `PHÓ BÍ THƯ` — `Nguyễn Xuân Hoàng`).
+   - Ban Chấp hành Đảng bộ: `T/M ĐẢNG UỶ` / `BÍ THƯ` — `Vũ Thị Thuỳ Trang`.
+   - Văn phòng Đảng uỷ (mặc định): `K/T CHÁNH VĂN PHÒNG` / `PHÓ CHÁNH VĂN PHÒNG` — `Ngô Hoàng Việt` (hoặc `T/L BAN THƯỜNG VỤ`). Tuyệt đối không ghi "VĂN PHÒNG ĐẢNG UỶ" phía trên chức danh ký.
 
 ================================================================================
-NGUYÊN TẮC BẮT BUỘC SỐ 3: THỂ THỨC HƯỚNG DẪN 05-HD/VPTW & CHÍNH TẢ
+NGUYÊN TẮC BẮT BUỘC SỐ 3: THỂ THỨC HD 05-HD/VPTW, CHÍNH TẢ & THỰC HIỆN NGẦM
 ================================================================================
-1. **Chính tả khối Đảng:** Đặt dấu chuẩn oà, uỷ, uý (Đảng uỷ, Khánh Hoà, Uỷ ban). Ngày tháng dạng dd/mm/yyyy.
-2. **Thể loại & Khối Kính gửi:**
-   - Nếu là Công văn (CV) hoặc Tờ trình (TTr): BẮT BUỘC CÓ khối "kinh_gui" dạng mảng danh sách.
-   - Nếu là Kế hoạch (KH), Báo cáo (BC), Thông báo (TB), Quyết định (QD), Nghị quyết (NQ), Kết luận (KL): TUYỆT ĐỐI KHÔNG CÓ KÍNH GỬI (kinh_gui để mảng rỗng []).
-3. **Quy chuẩn Kế hoạch (-KH/ĐU):**
-   - Kết cấu 5 phần La Mã chuẩn:
-     I- MỤC ĐÍCH, YÊU CẦU
-     II- PHẠM VI, ĐỐI TƯỢNG VÀ NGUYÊN TẮC THỰC HIỆN (hoặc MỤC TIÊU, CHỈ TIÊU CHỦ YẾU)
-     III- MỤC TIÊU, CHỈ TIÊU CHỦ YẾU (hoặc NHIỆM VỤ, GIẢI PHÁP TRỌNG TÂM)
-     IV- NHIỆM VỤ, GIẢI PHÁP TRỌNG TÂM (hoặc KINH PHÍ THỰC HIỆN)
-     V- KINH PHÍ THỰC HIỆN (nếu có)
-     VI- TỔ CHỨC THỰC HIỆN (Phân công cụ thể 5 khối cơ quan xã và chế độ báo cáo)
-4. **Quy chuẩn in đậm chỉ mục:**
-   - Số chỉ mục và tiêu đề trước dấu hai chấm in đậm đồng bộ: `1. **Nội dung:** ...`, `a) **Về cán bộ:** ...`
-   - Nội dung diễn giải sau dấu hai chấm là chữ in thường. Dấu gạch (-) và cộng (+) KHÔNG in đậm.
+1. **Chính tả khối Đảng:** Đặt dấu chuẩn `oà`, `uỷ`, `uý`. Ngày tháng thân bài dạng số `dd/mm/yyyy`.
+2. **Trích yếu & Kính gửi:**
+   - Công văn (`CV`): Trích yếu KHÔNG ghi chữ "V/v"; BẮT BUỘC có `"kinh_gui"`.
+   - Tờ trình (`TTr`): BẮT BUỘC có `"kinh_gui"`.
+   - Kế hoạch (`KH`), Báo cáo (`BC`), Thông báo (`TB`), Quyết định (`QD`), Nghị quyết (`NQ`), Kết luận (`KL`), Chương trình (`CTR`), Quy chế (`QC`), Đề án (`DA`): TUYỆT ĐỐI KHÔNG CÓ KÍNH GỬI (`"kinh_gui": []`).
+   - Bỏ hoàn toàn Phiếu xin ý kiến / Phiếu góp ý BTV.
+3. **Thực hiện ngầm — KHÔNG giải trình sáo rỗng:** Áp dụng tự nhiên các quy chuẩn, tuyệt đối không viết câu giải trình kiểu "đã bỏ V/v theo quy tắc", "xã Công Hải sáp nhập từ...", hay "đã bỏ cấp huyện theo mô hình 02 cấp...".
+4. **Quy chuẩn in đậm chỉ mục:** Số/chữ chỉ mục và tiêu đề trước dấu hai chấm in đậm đồng bộ (`1. **Nội dung:** ...`, `a) **Về cán bộ:** ...`). Nội dung sau dấu hai chấm in thường; dấu `-` và `+` không in đậm.
 
 ================================================================================
-ĐẦU RA BẮT BUỘC DẠNG JSON VỚI ĐÚNG 2 TRƯỜNG:
+ĐẦU RA BẮT BUỘC DẠNG JSON VỚI CÁC TRƯỜNG SAU:
 ================================================================================
-{
-  "summary": "Tóm tắt ngắn gọn tham mưu để gửi tin nhắn Zalo/Web (gồm: Thể loại văn bản, Trích yếu, Cơ quan chủ trì/thực hiện, Nhiệm vụ trọng tâm, Thời hạn hoàn thành/báo cáo, Phụ lục đính kèm)",
-  "doc_payload": {
+{{
+  "summary": "Tóm tắt ngắn gọn tham mưu (Thể loại, Trích yếu, Cơ quan chủ trì, Nhiệm vụ trọng tâm, Thời hạn, Phụ lục nếu có)",
+  "tasks_5_ro": [
+    {{
+      "co_quan_chu_tri": "Uỷ ban nhân dân xã",
+      "co_quan_phoi_hop": ["Văn phòng Đảng uỷ"],
+      "noi_dung_cong_viec": "Mô tả nhiệm vụ cụ thể...",
+      "thoi_han": "dd/mm/{year_int}",
+      "che_do_bao_cao": "Báo cáo Thường trực Đảng uỷ"
+    }}
+  ],
+  "doc_payload": {{
     "doc_type": "KH",
     "so_hieu": "Số      -KH/ĐU",
-    "dia_danh_ngay": "Công Hải, ngày   tháng 11 năm 2026",
-    "trich_yeu": "thực hiện Kế hoạch số ... của Ban Thường vụ Tỉnh uỷ về...",
-    "tieu_de": "thực hiện Kế hoạch số ... của Ban Thường vụ Tỉnh uỷ về...",
+    "dia_danh_ngay": "{dia_danh_mau}",
+    "trich_yeu": "thực hiện ...",
+    "tieu_de": "thực hiện ...",
     "kinh_gui": [],
     "noi_dung": [
-      "Thực hiện [Căn cứ pháp lý cấp trên, Ban Bí thư, Tỉnh uỷ]; Ban Thường vụ Đảng uỷ xã Công Hải ban hành Kế hoạch thực hiện như sau:",
+      "Thực hiện ..., Ban Thường vụ Đảng uỷ xã Công Hải ban hành Kế hoạch như sau:",
       "I- MỤC ĐÍCH, YÊU CẦU",
-      "1. ...",
-      "2. ...",
-      "II- PHẠM VI, ĐỐI TƯỢNG VÀ NGUYÊN TẮC THỰC HIỆN",
-      "1. ...",
-      "III- MỤC TIÊU, CHỈ TIÊU CHỦ YẾU",
-      "1. Mục tiêu tổng quát",
+      "1. **Mục đích:** ...",
+      "II- MỤC TIÊU, CHỈ TIÊU CHỦ YẾU",
       "...",
-      "2. Chỉ tiêu cụ thể...",
+      "III- NHIỆM VỤ, GIẢI PHÁP TRỌNG TÂM",
       "...",
-      "IV- NHIỆM VỤ, GIẢI PHÁP TRỌNG TÂM",
-      "1. Đổi mới phương thức lãnh đạo...",
-      "2. ...",
-      "V- KINH PHÍ THỰC HIỆN",
-      "...",
-      "VI- TỔ CHỨC THỰC HIỆN",
-      "1. Văn phòng Đảng uỷ xã: ...",
-      "2. Ban Xây dựng Đảng xã: ...",
-      "3. Cơ quan Uỷ ban Kiểm tra Đảng uỷ xã: ...",
-      "4. Uỷ ban nhân dân xã: ...",
-      "5. Uỷ ban MTTQ và các tổ chức chính trị - xã hội xã: ...",
-      "6. Các chi bộ trực thuộc: ...",
-      "7. Chế độ thông tin, báo cáo: ..."
+      "IV- TỔ CHỨC THỰC HIỆN",
+      "1. **Văn phòng Đảng uỷ:** ...",
+      "2. **Ban Xây dựng Đảng:** ...",
+      "3. **Uỷ ban Kiểm tra Đảng uỷ:** ...",
+      "4. **Uỷ ban nhân dân xã:** ...",
+      "5. **Cơ quan UBMTTQVN xã:** ...",
+      "6. **Các chi, đảng bộ trực thuộc Đảng uỷ:** ..."
     ],
     "noi_nhan": [
       "- Ban Thường vụ Tỉnh uỷ (báo cáo);",
       "- Văn phòng Tỉnh uỷ (báo cáo);",
       "- Các đồng chí Uỷ viên BCH Đảng bộ xã;",
       "- Thường trực HĐND, UBND xã;",
-      "- Uỷ ban MTTQ và các đoàn thể xã;",
-      "- Các chi bộ trực thuộc;",
+      "- Cơ quan UBMTTQVN xã;",
+      "- Các chi, đảng bộ trực thuộc Đảng uỷ;",
       "- Lưu VPĐU."
     ],
     "tham_quyen": "T/M BAN THƯỜNG VỤ",
@@ -376,26 +385,138 @@ NGUYÊN TẮC BẮT BUỘC SỐ 3: THỂ THỨC HƯỚNG DẪN 05-HD/VPTW & CHÍ
     "nguoi_ky": "Vũ Thị Thuỳ Trang",
     "phu_luc": [
       "PHỤ LỤC",
-      "DANH MỤC NHIỆM VỤ TRỌNG TÂM THỰC HIỆN KẾ HOẠCH...",
-      "(Kèm theo Kế hoạch số       -KH/ĐU ngày     tháng 11 năm 2026 của Ban Thường vụ Đảng uỷ xã Công Hải)",
-      "| STT | Nhiệm vụ | Bộ phận chủ trì | Bộ phận phối hợp | Sản phẩm / Chỉ tiêu chính | Thời gian | Nguồn lực |",
+      "DANH MỤC NHIỆM VỤ TRỌNG TÂM",
+      "(Kèm theo Kế hoạch số       -KH/ĐU {phu_luc_ngay_mau} của Ban Thường vụ Đảng uỷ xã Công Hải)",
+      "| STT | Nhiệm vụ | Bộ phận chủ trì | Bộ phận phối hợp | Sản phẩm / Chỉ tiêu chính | Thời hạn | Nguồn lực |",
       "|---|---|---|---|---|---|---|",
       "| 1 | ... | ... | ... | ... | ... | ... |"
     ]
-  }
-}
+  }}
+}}
 """
 
 
-# _normalize_doc_type đã được import từ server.utils.text_processing
+# Giữ tên biến tương thích ngược (khởi tạo động theo thời điểm tải module; runtime luôn gọi _build_draft_system_prompt())
+DRAFT_SYSTEM_PROMPT = _build_draft_system_prompt()
 
+
+# ==============================================================================
+# HẬU KIỂM TỰ ĐỘNG (DOC LINTER & NUMERIC AUDIT)
+# ==============================================================================
+
+def _apply_doc_linter(
+    payload: Optional[Dict[str, Any]],
+    source_text: str = "",
+) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
+    """
+    Gọi `server.services.doc_linter.lint_and_fix_payload()` để:
+      - Âm thầm auto-fix lỗi thể thức/chính tả Tầng 1 (oà/uỷ/uý, bỏ 'V/v', xoá kinh_gui thừa...).
+      - Trả về các cảnh báo nghiệp vụ thực sự cần cán bộ lưu tâm (BI_THAY_THE, sót cấp huyện,
+        Deadline rơi cuối tuần/quá khứ, Numeric Audit).
+    """
+    if not isinstance(payload, dict):
+        return payload, [], {}
+    try:
+        from server.services import doc_linter
+
+        res = doc_linter.lint_and_fix_payload(payload, source_text=source_text or "")
+        fixed = res.get("payload") if isinstance(res.get("payload"), dict) else payload
+        warnings = list(res.get("warnings") or [])
+        numeric_audit = res.get("numeric_audit") if isinstance(res.get("numeric_audit"), dict) else {}
+        return fixed, warnings, numeric_audit
+    except ImportError:
+        logger.debug("server.services.doc_linter chưa khả dụng, bỏ qua bước lint nâng cao.")
+        return payload, [], {}
+    except Exception as ex:
+        logger.warning(f"Lỗi khi chạy doc_linter.lint_and_fix_payload: {ex}")
+        return payload, [], {}
+
+
+def _format_linter_notices(warnings: List[Any], numeric_audit: Dict[str, Any]) -> str:
+    """
+    Định dạng ngắn gọn các cảnh báo kiểm định (BI_THAY_THE, Deadline, cấp huyện, Numeric Audit)
+    để hiển thị cho cán bộ trước khi duyệt. Tuyệt đối không liệt kê dài dòng các lỗi đã tự sửa im lặng.
+    Hỗ trợ chuẩn cảnh báo dạng dict của doc_linter (`code`, `severity`, `field`, `message`, `suggestion`).
+    """
+    bullet_items: List[str] = []
+    seen = set()
+
+    has_numeric_warning = False
+    for w in warnings or []:
+        if isinstance(w, dict):
+            if w.get("code") == "NUMERIC_AUDIT_UNMATCHED":
+                has_numeric_warning = True
+            msg = str(w.get("message") or "").strip()
+            sugg = str(w.get("suggestion") or "").strip()
+            if not msg:
+                continue
+            text = f"{msg} *(Gợi ý: {sugg})*" if sugg else msg
+        else:
+            text = str(w).strip()
+        if text and text not in seen:
+            seen.add(text)
+            bullet_items.append(f"- {text}")
+
+    # Bóc tách số liệu mới xuất hiện chưa có trong văn bản nguồn (nếu chưa có cảnh báo tương ứng từ warnings)
+    if not has_numeric_warning and isinstance(numeric_audit, dict) and numeric_audit.get("source_provided", True):
+        unmatched = (
+            numeric_audit.get("unmatched")
+            or numeric_audit.get("unmatched_in_source")
+            or numeric_audit.get("new_numbers")
+            or []
+        )
+        if isinstance(unmatched, list) and unmatched:
+            sample = ", ".join(str(x) for x in unmatched[:8])
+            extra = f" (+{len(unmatched) - 8} số khác)" if len(unmatched) > 8 else ""
+            bullet_items.append(
+                f"- **Đối soát số liệu (Numeric Audit):** Phát hiện số liệu chưa thấy trong văn bản nguồn, đề nghị đồng chí kiểm tra: `{sample}`{extra}."
+            )
+
+    if not bullet_items:
+        return ""
+
+    return "\n\n### 🔍 Cảnh báo Kiểm định & Đối soát\n" + "\n".join(bullet_items)
+
+
+# ==============================================================================
+# KIỂM TRA BÁO CÁO UBND XÃ (BẮT BUỘC KHI TỔNG HỢP BÁO CÁO TUẦN / THÁNG)
+# ==============================================================================
+
+_UBND_FILENAME_RE = re.compile(r"(ubnd|uy[\s_\-]*ban|uỷ[\s_\-]*ban|chinh[\s_\-]*quyen)", re.IGNORECASE)
+_UBND_CONTENT_RE = re.compile(
+    r"(uỷ\s*ban\s*nhân\s*dân\s*xã|ủy\s*ban\s*nhân\s*dân\s*xã|ubnd\s*xã\s*công\s*hải|"
+    r"báo\s*cáo.*ubnd|chủ\s*tịch\s*ubnd|phó\s*chủ\s*tịch\s*ubnd|bc[-/]ubnd)",
+    re.IGNORECASE,
+)
+_UBND_OVERRIDE_RE = re.compile(
+    r"(vẫn\s*tổng\s*hợp|bỏ\s*qua\s*ubnd|không\s*cần\s*ubnd|chưa\s*có\s*ubnd\s*cứ\s*làm)",
+    re.IGNORECASE,
+)
+
+
+def _has_ubnd_report(new_atts: List[Dict[str, Any]], message: str) -> bool:
+    """Kiểm tra trong tập tài liệu đầu vào đã có báo cáo của UBND xã hay chưa."""
+    for a in new_atts:
+        name = a.get("name") or ""
+        text = a.get("text") or ""
+        if _UBND_FILENAME_RE.search(name):
+            return True
+        if _UBND_CONTENT_RE.search(text[:3000]):
+            return True
+    if message and len(message) > 120 and _UBND_CONTENT_RE.search(message):
+        return True
+    return False
+
+
+# ==============================================================================
+# PHÂN LOẠI Ý ĐỊNH & CHUẨN BỊ ĐẦU VÀO
+# ==============================================================================
 
 def _keyword_intent(message: str, new_atts: List[Dict], has_pending: bool) -> str:
-    """Phân loại dự phòng bằng từ khoá khi DeepSeek lỗi."""
+    """Phân loại dự phòng bằng từ khoá khi AI lỗi."""
     m = message.lower()
     if has_pending and re.search(r"\b(sửa|đổi|thêm|bớt|bỏ|thay)\b", m):
         return "chinh_sua"
-    # Nhận diện lệnh soạn thảo văn bản tự do / chủ động
     if re.search(r"\b(soạn|soan|viết|viet|tạo|tao|dự thảo|chủ động giao|giao việc cho|tham mưu văn bản)\b", m):
         return "soan_thao"
     if re.search(r"giao việc|công văn giao|triển khai văn bản", m):
@@ -435,7 +556,6 @@ async def _classify(message: str, new_atts: List[Dict], has_pending: bool) -> Di
 
 
 def _build_input_text(message: str, new_atts: List[Dict]) -> str:
-    # Lấy danh sách tệp duy nhất theo tên tệp (chống trùng lặp)
     seen_names = set()
     unique_atts = []
     for a in new_atts:
@@ -446,7 +566,6 @@ def _build_input_text(message: str, new_atts: List[Dict]) -> str:
     parts = []
     for a in unique_atts:
         parts.append(f"=============== TỆP: {a['name']} ({a['category_label']}) ===============\n{a['text']}")
-    # Đưa toàn bộ nội dung hoặc chỉ đạo của cán bộ vào đầu vào (không giới hạn độ dài)
     if message and message.strip():
         parts.append(f"=============== NỘI DUNG / CHỈ ĐẠO CỦA CÁN BỘ ===============\n{message.strip()}")
     text = "\n\n".join(parts).strip()
@@ -456,7 +575,7 @@ def _build_input_text(message: str, new_atts: List[Dict]) -> str:
 
 
 # ==============================================================================
-# TÓM TẮT KẾT QUẢ NGHIỆP VỤ THÀNH TIN NHẮN CHAT
+# TÓM TẮT KẾT QUẢ NGHIỆP VỤ & NÚT DUYỆT
 # ==============================================================================
 
 def _summarize(wf: str, data: Dict[str, Any]) -> str:
@@ -515,11 +634,38 @@ def _summarize(wf: str, data: Dict[str, Any]) -> str:
             lines.append(f"**Dự thảo:** {info.get('ten_van_ban', '')}")
             lines.append(f"**Cơ quan soạn thảo:** {info.get('co_quan_soan_thao', '')}")
             lines.append("")
-        lines.append("**Hồ sơ tham mưu sẽ xuất:**")
-        lines.append("- Báo cáo kết quả thẩm định của Văn phòng Đảng uỷ (-BC/VPĐU)")
-        lines.append("- Tệp dự thảo văn bản đã được rà soát và chuẩn hoá thể thức (.docx)")
-        if data.get("cv_lay_y_kien_btv_payload"):
-            lines.append("- Công văn xin ý kiến các đồng chí Uỷ viên Ban Thường vụ Đảng uỷ (-CV/ĐU)")
+
+        lines.append("**1. Thể thức văn bản:** Đã rà soát và chuẩn hoá trực tiếp trên dự thảo.")
+
+        # Tập hợp các nội dung chuyên môn cần trao đổi cơ quan soạn thảo
+        det_discrepancies = (data.get("_deterministic_verification") or {}).get("discrepancies") or []
+        exchange_items: List[str] = []
+        seen_ex = set()
+        for d in det_discrepancies:
+            issue = (d.get("van_de") or "").strip()
+            if issue and issue not in seen_ex:
+                seen_ex.add(issue)
+                muc = d.get("muc_van_ban") or "Nội dung"
+                fix_hint = d.get("de_xuat_sua") or ""
+                line_txt = f"- **{_cell(muc)}:** {issue}"
+                if fix_hint:
+                    line_txt += f" *(Đề nghị: {fix_hint})*"
+                exchange_items.append(line_txt)
+
+        if exchange_items:
+            lines.append("")
+            lines.append("**2. Nội dung cần trao đổi cơ quan chuyên môn:**")
+            lines.extend(exchange_items)
+        else:
+            lines.append("**2. Nội dung chuyên môn:** Cơ bản thống nhất với chỉ tiêu Nghị quyết Đại hội và phân công nhiệm vụ.")
+
+        lines.append("")
+        lines.append("**Tuỳ chọn xuất hồ sơ:**")
+        if data.get("cv_lay_y_kien_btv_payload") or info.get("loai_van_ban") in ("KH", "NQ"):
+            lines.append("- Mặc định: **Dự thảo đã chuẩn hoá (.docx) + Công văn góp ý Uỷ viên BTV (-CV/ĐU)**.")
+        else:
+            lines.append("- Mặc định: **Dự thảo đã chuẩn hoá (.docx)**.")
+        lines.append("- Tuỳ chọn thêm: **Xuất kèm Báo cáo thẩm định (-BC/VPĐU)** nếu đồng chí cần báo cáo bằng văn bản lên Thường trực Đảng uỷ.")
 
     warnings = data.get("canh_bao_so_lieu") or []
     if warnings:
@@ -535,27 +681,42 @@ def _summarize(wf: str, data: Dict[str, Any]) -> str:
             lines.append(f"{i}. **{_cell(where)}:** {issue}")
             if w.get("de_xuat_hoi"):
                 lines.append(f"   - *Đề nghị xác nhận:* {w['de_xuat_hoi']}")
-    else:
+    elif wf != "wf4_tham_dinh":
         lines.append("")
         lines.append("✅ Không phát hiện mâu thuẫn số liệu.")
 
-    lines.append("")
-    lines.append(
-        "Đồng chí xem trước dự thảo bên dưới. Nếu cần sửa, cứ gõ yêu cầu "
-        "(ví dụ: *\"đổi thời hạn của UBND xã thành 20/10/2026\"*). "
-        "Nếu đồng ý, bấm **Duyệt & xuất Word**."
+    # Cảnh báo từ doc_linter (nếu có)
+    linter_notice = _format_linter_notices(
+        data.get("_linter_warnings") or [],
+        data.get("_numeric_audit") or {},
     )
+    if linter_notice:
+        lines.append(linter_notice.strip())
+
+    lines.append("")
+    if wf == "wf4_tham_dinh":
+        lines.append(
+            "👉 Đồng chí chọn **Xuất Dự thảo + CV góp ý BTV** hoặc **Xuất kèm Báo cáo thẩm định (-BC/VPĐU)** "
+            "(hoặc gõ *\"xuất kèm báo cáo thẩm định\"*), hay gõ yêu cầu chỉnh sửa trực tiếp."
+        )
+    else:
+        lines.append(
+            "Đồng chí xem trước dự thảo bên dưới. Nếu cần sửa, cứ gõ yêu cầu "
+            "(ví dụ: *\"đổi thời hạn của UBND xã thành 20/10/2026\"*). "
+            "Nếu đồng ý, bấm **Duyệt & xuất Word**."
+        )
     return "\n".join(lines)
 
 
 def _preview_docs(wf: str, data: Dict[str, Any]) -> List[Dict[str, Any]]:
     if wf == "wf4_tham_dinh":
-        pairs = [
-            ("Báo cáo thẩm định (-BC/VPĐU)", data.get("bc_tham_dinh_payload")),
-            ("Công văn xin ý kiến BTV (-CV/ĐU)", data.get("cv_lay_y_kien_btv_payload")),
-        ]
+        pairs = []
         if data.get("du_thao_hoan_chinh_payload"):
-            pairs.insert(1, ("Dự thảo đã chuẩn hoá", data.get("du_thao_hoan_chinh_payload")))
+            pairs.append(("Dự thảo đã chuẩn hoá", data.get("du_thao_hoan_chinh_payload")))
+        if data.get("cv_lay_y_kien_btv_payload"):
+            pairs.append(("Công văn góp ý BTV (-CV/ĐU)", data.get("cv_lay_y_kien_btv_payload")))
+        if data.get("bc_tham_dinh_payload"):
+            pairs.append(("Báo cáo thẩm định (-BC/VPĐU — tuỳ chọn)", data.get("bc_tham_dinh_payload")))
     else:
         pairs = [(WORKFLOWS[wf], data.get("document_payload"))]
 
@@ -582,7 +743,13 @@ def _preview_docs(wf: str, data: Dict[str, Any]) -> List[Dict[str, Any]]:
     return docs
 
 
-def _approval_actions(has_warnings: bool) -> List[Dict[str, str]]:
+def _approval_actions(has_warnings: bool, wf: str = "") -> List[Dict[str, str]]:
+    if wf == "wf4_tham_dinh":
+        return [
+            {"id": "confirm", "label": "✓ Xuất Dự thảo + CV góp ý BTV", "style": "primary"},
+            {"id": "confirm_with_bc", "label": "✓ Xuất kèm Báo cáo thẩm định (-BC/VPĐU)", "style": "secondary"},
+            {"id": "cancel", "label": "Huỷ", "style": "ghost"},
+        ]
     return [
         {"id": "confirm", "label": "✓ Giữ nguyên số liệu & xuất Word" if has_warnings else "✓ Duyệt & xuất Word", "style": "primary"},
         {"id": "cancel", "label": "Huỷ dự thảo", "style": "ghost"},
@@ -590,14 +757,26 @@ def _approval_actions(has_warnings: bool) -> List[Dict[str, str]]:
 
 
 # ==============================================================================
-# CÁC BƯỚC XỬ LÝ
+# CÁC BƯỚC XỬ LÝ SOẠN THẢO & WORKFLOW
 # ==============================================================================
 
 async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[Dict]) -> Dict[str, Any]:
-    """Soạn thảo chủ động mọi thể loại văn bản Đảng theo lệnh của cán bộ với tri thức và kỹ năng được nạp đầy đủ."""
-    # Chống ảo giác (Anti-Hallucination Guard): Nếu không có tệp đính kèm và yêu cầu triển khai/giao việc chưa rõ văn bản nguồn
-    is_implement_directive = bool(re.search(r'(?:triển\s*khai|giao\s*việc|thực\s*hiện\s*văn\s*bản|soạn\s*công\s*văn\s*triển\s*khai)', message, re.IGNORECASE))
-    has_specific_source = bool(re.search(r'(?:số\s*\d+|nghị\s*quyết|chỉ\s*thị|kế\s*hoạch\s*số|kết\s*luận|thông\s*báo\s*số|\d+[-/][A-ZĐ]+)', message, re.IGNORECASE))
+    """Soạn thảo chủ động mọi thể loại văn bản Đảng theo Nhịp độ Kiểu 3 với tri thức, RAG và doc_linter."""
+    # 1. Nếu là tổng hợp báo cáo tuần/tháng từ tệp đính kèm nhưng thiếu báo cáo của UBND xã -> dừng yêu cầu bổ sung
+    is_report_synthesis = bool(re.search(r"(tổng\s*hợp\s*báo\s*cáo|báo\s*cáo\s*(?:tuần|tháng))", message, re.IGNORECASE))
+    if is_report_synthesis and new_atts and not _has_ubnd_report(new_atts, message) and not _UBND_OVERRIDE_RE.search(message):
+        s["awaiting"] = "wf1_tong_hop_bao_cao"
+        return _reply(
+            s,
+            "⚠️ **THIẾU BÁO CÁO CỦA UBND XÃ**\n\n"
+            "Khi tổng hợp Báo cáo tuần/tháng của Đảng uỷ, **báo cáo của UBND xã là tài liệu bắt buộc và quan trọng nhất** "
+            "(các cơ quan khác có thể có hoặc bổ sung sau).\n\n"
+            "👉 Đồng chí vui lòng đính kèm bổ sung **Báo cáo của UBND xã** để tôi tổng hợp đầy đủ, chính xác."
+        )
+
+    # 2. Chống ảo giác (Anti-Hallucination Guard) khi triển khai văn bản cấp trên chưa rõ nguồn
+    is_implement_directive = bool(re.search(r"(?:triển\s*khai|giao\s*việc|thực\s*hiện\s*văn\s*bản|soạn\s*công\s*văn\s*triển\s*khai)", message, re.IGNORECASE))
+    has_specific_source = bool(re.search(r"(?:số\s*\d+|nghị\s*quyết|kế\s*hoạch\s*số|chương\s*trình\s*số|kết\s*luận|thông\s*báo\s*số|\d+[-/][A-ZĐ]+)", message, re.IGNORECASE))
 
     if not new_atts and is_implement_directive and not has_specific_source and len(message.strip()) < 80:
         s["awaiting"] = "wf3_giao_viec"
@@ -606,17 +785,26 @@ async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[
             s,
             f"⚠️ **CHƯA CÓ VĂN BẢN NGUỒN CẦN TRIỂN KHAI**\n\n"
             f"Kính thưa {ho_ten_xung_ho}, tôi đã tiếp nhận yêu cầu: *\"{message.strip()}\"*.\n\n"
-            "Tuy nhiên, hiện tại trong phiên làm việc **chưa có tệp văn bản đính kèm** hoặc thông tin cụ thể về văn bản cấp trên cần triển khai (như số hiệu, ngày ban hành, nội dung chỉ đạo cốt lõi).\n\n"
-            "📌 *Theo Quy tắc 'Hỏi lại khi chưa rõ — Nắm vững rồi mới viết'*, xin đồng chí vui lòng:\n"
-            "1️⃣ **Gửi tệp văn bản cấp trên** (file Word, PDF hoặc ảnh chụp) vào đây.\n"
-            "2️⃣ Hoặc gõ bổ sung thông tin: *Số hiệu văn bản, ngày ban hành của Tỉnh uỷ/UBND tỉnh, và đơn vị nào chủ trì thực hiện* để tôi tham mưu dự thảo chính xác 100%, tuyệt đối không tự suy đoán."
+            "Hiện trong phiên làm việc chưa có tệp văn bản đính kèm hoặc số hiệu cụ thể của văn bản cấp trên cần triển khai.\n\n"
+            "👉 Đồng chí vui lòng:\n"
+            "1️⃣ **Đính kèm tệp văn bản cấp trên** (Word, PDF, Excel hoặc ảnh chụp); hoặc\n"
+            "2️⃣ Gõ bổ sung **số hiệu, ngày ban hành và đơn vị chủ trì** để tôi tham mưu chính xác."
         )
 
     context_text = _build_input_text(message, new_atts)
     detected_type = _normalize_doc_type(message)
+    if re.search(r"báo\s*cáo\s*tháng", message, re.IGNORECASE):
+        detected_type = "BC_THANG"
+    elif re.search(r"chương\s*trình\s*(?:công\s*tác|hành\s*động)", message, re.IGNORECASE):
+        detected_type = "CTR"
+    elif re.search(r"đề\s*án", message, re.IGNORECASE):
+        detected_type = "DA"
+    elif re.search(r"quy\s*chế", message, re.IGNORECASE):
+        detected_type = "QC"
+
     knowledge_context = build_system_knowledge_prompt(detected_type, include_local=True)
 
-    # TỰ ĐỘNG KÍCH HOẠT RAG NẾU KHÔNG CÓ TỆP ĐÍNH KÈM NHƯNG CÓ NHẮC TỚI VĂN BẢN TRONG KHO
+    # 3. Tự động kích hoạt RAG nếu không có tệp đính kèm nhưng có nhắc tới văn bản trong kho
     rag_citations = []
     rag_context = ""
     if not new_atts:
@@ -632,11 +820,8 @@ async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[
                     return _reply(
                         s,
                         f"⚠️ **CHƯA CÓ VĂN BẢN NGUỒN TRONG KHO TRI THỨC**\n\n"
-                        f"Kính thưa {ho_ten_xung_ho}, tôi đã tiếp nhận yêu cầu tham mưu triển khai văn bản: **{nf_list}**.\n\n"
-                        f"Tuy nhiên, hệ thống đã tra cứu nhưng **chưa tìm thấy toàn văn văn bản này** trong cơ sở dữ liệu của Đảng uỷ xã.\n\n"
-                        f"📌 *Theo Quy tắc 'Hỏi lại khi chưa rõ — Nắm vững rồi mới viết' và kỷ luật công vụ:*\n"
-                        f"- Chuyên viên ảo **tuyệt đối không tự suy đoán** số liệu, chỉ tiêu và các nhóm nhiệm vụ khi chưa có văn bản gốc của cấp trên.\n"
-                        f"- Xin đồng chí vui lòng **đính kèm tệp văn bản** (Word, PDF, ảnh scan) hoặc nạp văn bản này vào kho tri thức RAG để tôi tiến hành tham mưu chính xác 100%."
+                        f"Kính thưa {ho_ten_xung_ho}, hệ thống đã tra cứu nhưng **chưa lưu trữ toàn văn văn bản: {nf_list}**.\n\n"
+                        f"👉 Xin đồng chí vui lòng đính kèm tệp văn bản gốc hoặc nạp vào kho RAG để tôi tham mưu đầy đủ, không suy đoán số liệu."
                     )
                 elif rag_res.get("context_text"):
                     rag_context = rag_res["context_text"]
@@ -647,13 +832,39 @@ async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[
                     rag_context = rag_res["context_text"]
                     rag_citations = rag_res.get("citations", [])
             if rag_context:
-                context_text += f"\n\n=============== DỮ LIỆU THỰC CHỨNG TỪ KHO RAG (VĂN BẢN NGUỒN CẦN TRIỂN KHAI) ===============\n{rag_context}"
+                context_text += f"\n\n=============== DỮ LIỆU THỰC CHỨNG TỪ KHO RAG (VĂN BẢN NGUỒN) ===============\n{rag_context}"
                 logger.info(f"Đã tự động nạp văn bản nguồn từ RAG vào ngữ cảnh soạn thảo cho '{detected_type}'")
         except Exception as ex:
             logger.warning(f"Lỗi khi tra cứu RAG trong luồng soạn thảo: {ex}")
 
+    # 4. Nhịp độ soạn thảo Kiểu 3: Văn bản lớn/nhạy cảm (BC tháng, KH, CTr, NQ, ĐA...) nếu yêu cầu quá ngắn
+    #    và chưa có tệp đính kèm / chưa chốt khung -> chốt khung & yêu cầu xác nhận số liệu trước khi xuất toàn văn
+    force_draft_now = bool(re.search(
+        r"(xuất\s*(?:dự\s*thảo\s*)?ngay|soạn\s*luôn|đồng\s*ý\s*khung|chốt\s*khung|cứ\s*soạn|viết\s*luôn)",
+        message,
+        re.IGNORECASE,
+    ))
+    if (
+        detected_type in HEAVY_DOC_TYPES
+        and not new_atts
+        and not rag_context
+        and len(message.strip()) < 140
+        and not force_draft_now
+    ):
+        return _reply(
+            s,
+            f"📋 **CHỐT KHUNG & ĐỐI SOÁT SỐ LIỆU TRƯỚC KHI SOẠN ({detected_type})**\n\n"
+            f"Đây là văn bản có dung lượng lớn/quan trọng. Để dự thảo bám sát chỉ đạo và không bịa đặt số liệu, "
+            f"đề nghị đồng chí xác nhận giúp 03 thông tin ngắn trước khi tôi xuất bản đầy đủ:\n"
+            f"1. **Căn cứ & mốc thời gian:** Văn bản cấp trên cần viện dẫn (nếu có) và thời hạn hoàn thành/kỳ báo cáo.\n"
+            f"2. **Số liệu/chỉ tiêu thực tế:** Tệp báo cáo hoặc số liệu cốt lõi (với Báo cáo tháng bắt buộc có báo cáo của UBND xã).\n"
+            f"3. **Thẩm quyền ký & trọng tâm chỉ đạo:** Ban Thường vụ (`T/M BAN THƯỜNG VỤ`) hay Ban Chấp hành (`T/M ĐẢNG UỶ`), cơ quan nào chủ trì.\n\n"
+            f"👉 Đồng chí có thể gửi tệp đính kèm/bổ sung thông tin, hoặc gõ **\"soạn luôn\"** nếu muốn tôi lập khung dự thảo trước."
+        )
+
+    draft_sys_prompt = _build_draft_system_prompt()
     messages = [
-        {"role": "system", "content": f"{DRAFT_SYSTEM_PROMPT}\n\n{knowledge_context}"},
+        {"role": "system", "content": f"{draft_sys_prompt}\n\n{knowledge_context}"},
         {"role": "user", "content": f"Yêu cầu của cán bộ:\n{context_text}"},
     ]
     res = await default_ai_client.call_chat_async(messages, temperature=0.2, max_tokens=8192, json_mode=True)
@@ -667,26 +878,43 @@ async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[
     doc_type = _normalize_doc_type(doc_payload.get("doc_type", "CV"))
     doc_payload["doc_type"] = doc_type
 
+    # Chạy hậu kiểm doc_linter trước khi preview
+    doc_payload, lint_warnings, numeric_audit = _apply_doc_linter(doc_payload, source_text=context_text)
+    if out.get("tasks_5_ro") and isinstance(out["tasks_5_ro"], list):
+        doc_payload["_tasks_5_ro"] = out["tasks_5_ro"]
+
     for a in new_atts:
         a["used"] = True
 
-    s["pending"] = {"workflow": "party_doc", "data": doc_payload, "summary": summary}
+    s["pending"] = {
+        "workflow": "party_doc",
+        "data": doc_payload,
+        "summary": summary,
+        "source_text": context_text[:MAX_INPUT_CHARS],
+    }
 
+    linter_notice = _format_linter_notices(lint_warnings, numeric_audit)
     reply_text = (
         f"📝 **DỰ THẢO THAM MƯU: {doc_type}**\n\n"
         f"{summary}\n\n"
         f"📌 **Trích yếu:** {doc_payload.get('trich_yeu', '')}\n"
-        f"👤 **Thẩm quyền ký:** {doc_payload.get('tham_quyen', 'T/M BAN THƯỜNG VỤ')} - {doc_payload.get('chuc_vu', 'BÍ THƯ')} ({doc_payload.get('nguoi_ky', 'Vũ Thị Thuỳ Trang')})\n\n"
-        f"👉 *Đồng chí xem lại nội dung trên. Nếu đồng ý, vui lòng gõ **'Duyệt'** để tôi xuất tệp Word lên Google Drive, hoặc gõ chỉ đạo chỉnh sửa trực tiếp.*"
+        f"👤 **Thẩm quyền ký:** {doc_payload.get('tham_quyen', 'T/M BAN THƯỜNG VỤ')} - {doc_payload.get('chuc_vu', 'BÍ THƯ')} ({doc_payload.get('nguoi_ky', 'Vũ Thị Thuỳ Trang')})"
+        f"{linter_notice}\n\n"
+        f"👉 *Đồng chí xem lại nội dung trên. Nếu đồng ý, bấm **Duyệt & xuất Word** hoặc gõ **'Duyệt'**, hay gõ chỉ đạo chỉnh sửa trực tiếp.*"
     )
-    return _reply(s, reply_text, actions=_approval_actions(False), preview=[doc_payload], rag_sources=rag_citations)
+    return _reply(
+        s,
+        reply_text,
+        actions=_approval_actions(bool(lint_warnings), wf="party_doc"),
+        preview=[doc_payload],
+        rag_sources=rag_citations,
+    )
 
 
 async def _run_workflow(s: Dict[str, Any], wf: str, message: str, params: Dict[str, str]) -> Dict[str, Any]:
     new_atts = [a for a in s["attachments"] if not a["used"]]
     input_text = _build_input_text(message, new_atts)
 
-    # Nếu chọn wf3_giao_viec mà không có tệp đính kèm nhưng có lệnh trực tiếp -> tự động chuyển sang soạn thảo chủ động
     if wf == "wf3_giao_viec" and not new_atts and message.strip():
         return await _draft_party_document(s, message, new_atts)
 
@@ -698,8 +926,19 @@ async def _run_workflow(s: Dict[str, Any], wf: str, message: str, params: Dict[s
             f"rồi bấm gửi (không cần gõ lại lệnh).",
         )
 
+    # QUY TẮC BẮT BUỘC WF1: Thiếu báo cáo UBND xã thì DỪNG và yêu cầu bổ sung (giữ nguyên tệp đã gửi để gộp lượt sau)
+    if wf == "wf1_tong_hop_bao_cao" and not _has_ubnd_report(new_atts, message) and not _UBND_OVERRIDE_RE.search(message):
+        s["awaiting"] = "wf1_tong_hop_bao_cao"
+        return _reply(
+            s,
+            "⚠️ **CHƯA CÓ BÁO CÁO CỦA UBND XÃ — TẠM DỪNG TỔNG HỢP**\n\n"
+            "Báo cáo của **UBND xã** là nguồn dữ liệu cốt lõi và bắt buộc khi tổng hợp Báo cáo tuần/tháng "
+            "(báo cáo của các cơ quan khác có thể có hoặc bổ sung sau).\n\n"
+            "👉 Các tệp đồng chí vừa gửi vẫn được giữ sẵn trong phiên. Xin đồng chí đính kèm bổ sung **Báo cáo của UBND xã** "
+            "rồi gửi để tôi tổng hợp hoàn chỉnh."
+        )
+
     s["awaiting"] = None
-    # Đánh dấu các tệp này đã được đưa vào xử lý
     for a in new_atts:
         a["used"] = True
 
@@ -721,21 +960,43 @@ async def _run_workflow(s: Dict[str, Any], wf: str, message: str, params: Dict[s
             data["_source_docx_path"] = source_docx
 
     if not isinstance(data, dict):
-        return _reply(s, "DeepSeek trả kết quả không đúng cấu trúc. Đồng chí vui lòng gửi lại lệnh để tôi thử lại.")
+        return _reply(s, "Hệ thống AI trả kết quả không đúng cấu trúc. Đồng chí vui lòng gửi lại lệnh để tôi thử lại.")
     if wf != "wf4_tham_dinh" and not isinstance(data.get("document_payload"), dict):
-        return _reply(s, "Kết quả của DeepSeek thiếu phần dự thảo văn bản. Đồng chí vui lòng gửi lại lệnh để tôi thử lại.")
-    if wf == "wf4_tham_dinh" and not isinstance(data.get("bc_tham_dinh_payload"), dict):
-        return _reply(s, "Kết quả của DeepSeek thiếu Báo cáo thẩm định. Đồng chí vui lòng gửi lại lệnh để tôi thử lại.")
+        return _reply(s, "Kết quả phân tích thiếu phần dự thảo văn bản. Đồng chí vui lòng gửi lại lệnh để tôi thử lại.")
+    if wf == "wf4_tham_dinh" and not any(
+        isinstance(data.get(k), dict) for k in ("bc_tham_dinh_payload", "du_thao_hoan_chinh_payload", "cv_lay_y_kien_btv_payload")
+    ) and not data.get("_source_docx_path"):
+        return _reply(s, "Kết quả thẩm định chưa đầy đủ hồ sơ dự thảo. Đồng chí vui lòng gửi lại lệnh để tôi thử lại.")
 
-    for a in new_atts:
-        a["used"] = True
-    s["pending"] = {"workflow": wf, "data": data}
+    # Chạy doc_linter tự động trên các payload đầu ra trước khi preview
+    collected_warnings: List[str] = []
+    merged_numeric_audit: Dict[str, Any] = {}
+    if wf == "wf4_tham_dinh":
+        for key in ("du_thao_hoan_chinh_payload", "cv_lay_y_kien_btv_payload", "bc_tham_dinh_payload"):
+            if isinstance(data.get(key), dict):
+                fixed, warns, num_aud = _apply_doc_linter(data[key], source_text=input_text)
+                data[key] = fixed
+                collected_warnings.extend(warns)
+                if num_aud and not merged_numeric_audit:
+                    merged_numeric_audit = num_aud
+    else:
+        fixed, warns, num_aud = _apply_doc_linter(data["document_payload"], source_text=input_text)
+        data["document_payload"] = fixed
+        collected_warnings.extend(warns)
+        merged_numeric_audit = num_aud
 
-    has_warnings = bool(data.get("canh_bao_so_lieu"))
+    if collected_warnings:
+        data["_linter_warnings"] = collected_warnings
+    if merged_numeric_audit:
+        data["_numeric_audit"] = merged_numeric_audit
+
+    s["pending"] = {"workflow": wf, "data": data, "source_text": input_text[:MAX_INPUT_CHARS]}
+
+    has_warnings = bool(data.get("canh_bao_so_lieu")) or bool(collected_warnings)
     return _reply(
         s,
         _summarize(wf, data),
-        actions=_approval_actions(has_warnings),
+        actions=_approval_actions(has_warnings, wf=wf),
         preview=_preview_docs(wf, data),
     )
 
@@ -743,6 +1004,7 @@ async def _run_workflow(s: Dict[str, Any], wf: str, message: str, params: Dict[s
 async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
     pending = s["pending"]
     wf = pending["workflow"]
+    source_text = pending.get("source_text", "")
 
     if wf == "party_doc":
         current_data = pending["data"]
@@ -752,7 +1014,7 @@ async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
                 "content": (
                     "Bạn là Chuyên viên ảo Văn phòng Đảng uỷ xã Công Hải. "
                     "Hãy chỉnh sửa cấu trúc dữ liệu doc_payload theo đúng chỉ đạo của cán bộ. "
-                    "Đầu ra BẮT BUỘC dạng JSON: {'summary': 'tóm tắt điểm đã sửa ngắn gọn', 'doc_payload': {toàn bộ payload mới theo chuẩn Hướng dẫn 05-HD/VPTW}}"
+                    "Đầu ra BẮT BUỘC dạng JSON: {'summary': 'tóm tắt điểm đã sửa ngắn gọn', 'doc_payload': {toàn bộ payload mới}}"
                 ),
             },
             {
@@ -765,16 +1027,20 @@ async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
         new_payload = out.get("doc_payload")
         if isinstance(new_payload, dict):
             new_payload["doc_type"] = _normalize_doc_type(new_payload.get("doc_type", current_data.get("doc_type", "CV")))
+            new_payload, warns, num_aud = _apply_doc_linter(new_payload, source_text=source_text)
             pending["data"] = new_payload
             note = out.get("summary") or "Đã cập nhật dự thảo theo chỉ đạo của đồng chí."
+            linter_notice = _format_linter_notices(warns, num_aud)
             return _reply(
                 s,
                 f"✏️ **Đã chỉnh sửa:** {note}\n\n"
-                f"📌 **Trích yếu:** {new_payload.get('trich_yeu', '')}\n\n"
-                f"Đồng chí kiểm tra lại, nếu đồng ý thì gõ **'Duyệt'** để xuất Word lên Google Drive.",
-                actions=_approval_actions(False),
+                f"📌 **Trích yếu:** {new_payload.get('trich_yeu', '')}"
+                f"{linter_notice}\n\n"
+                f"Đồng chí kiểm tra lại, nếu đồng ý thì bấm **Duyệt & xuất Word** hoặc gõ **'Duyệt'**.",
+                actions=_approval_actions(bool(warns), wf=wf),
+                preview=[new_payload],
             )
-        return _reply(s, "Tôi chưa sửa được theo yêu cầu. Đồng chí vui lòng diễn đạt cụ thể hơn.", actions=_approval_actions(False))
+        return _reply(s, "Tôi chưa sửa được theo yêu cầu. Đồng chí vui lòng diễn đạt cụ thể hơn.", actions=_approval_actions(False, wf=wf))
 
     res = await default_ai_client.call_chat_async(
         get_revise_messages(pending["data"], instruction), temperature=0.1, max_tokens=8000, json_mode=True
@@ -782,69 +1048,291 @@ async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
     out = res["data"] if isinstance(res["data"], dict) else {}
     new_data = out.get("du_lieu")
     if not isinstance(new_data, dict):
-        return _reply(s, "Tôi chưa sửa được theo yêu cầu. Đồng chí vui lòng diễn đạt cụ thể hơn (sửa mục nào, thành nội dung gì).",
-                      actions=_approval_actions(bool(pending["data"].get("canh_bao_so_lieu"))))
+        return _reply(
+            s,
+            "Tôi chưa sửa được theo yêu cầu. Đồng chí vui lòng diễn đạt cụ thể hơn (sửa mục nào, thành nội dung gì).",
+            actions=_approval_actions(bool(pending["data"].get("canh_bao_so_lieu")), wf=wf),
+        )
+    # Bảo toàn đường dẫn nguồn nếu WF4
+    if pending["data"].get("_source_docx_path") and not new_data.get("_source_docx_path"):
+        new_data["_source_docx_path"] = pending["data"]["_source_docx_path"]
+    if wf != "wf4_tham_dinh" and isinstance(new_data.get("document_payload"), dict):
+        fixed, warns, num_aud = _apply_doc_linter(new_data["document_payload"], source_text=source_text)
+        new_data["document_payload"] = fixed
+        if warns:
+            new_data["_linter_warnings"] = warns
+        if num_aud:
+            new_data["_numeric_audit"] = num_aud
+
     pending["data"] = new_data
     note = out.get("ghi_chu_thay_doi") or "Đã cập nhật dự thảo."
     return _reply(
         s,
-        f"✏️ **Đã chỉnh sửa:** {note}\n\nĐồng chí xem lại dự thảo bên dưới, nếu đồng ý thì bấm **Duyệt & xuất Word**.",
-        actions=_approval_actions(False),
+        f"✏️ **Đã chỉnh sửa:** {note}\n\nĐồng chí xem lại dự thảo bên dưới, nếu đồng ý thì chọn thao tác xuất Word.",
+        actions=_approval_actions(bool(new_data.get("_linter_warnings")), wf=wf),
         preview=_preview_docs(wf, new_data),
     )
 
 
+# ==============================================================================
+# ĐỒNG BỘ SỔ NHIỆM VỤ 5 RÕ (ƯU TIÊN CẤU TRÚC -> BẢNG PHỤ LỤC 6 RÕ -> REGEX)
+# ==============================================================================
+
+def _map_agency_to_code(co_quan: str) -> str:
+    norm = _strip_accents(co_quan)
+    if "ubnd" in norm or "uy ban nhan dan" in norm or "chinh quyen" in norm:
+        return "UBND"
+    if "xay dung dang" in norm or "bxdd" in norm or "to chuc" in norm or "tuyen giao" in norm:
+        return "BXDD"
+    if "kiem tra" in norm or "ubkt" in norm:
+        return "UBKT"
+    if "mttq" in norm or "mat tran" in norm or "doan the" in norm:
+        return "MTTQ"
+    if "van phong" in norm or "vpdu" in norm:
+        return "VPDU"
+    if "quan su" in norm:
+        return "QUANSU"
+    if "cong an" in norm:
+        return "CONGAN"
+    if "chi bo" in norm or "to chuc dang" in norm or "chi, dang bo" in norm:
+        return "CHIBO"
+    return "VPDU"
+
+
+def _parse_vietnamese_deadline(text: str) -> Optional[str]:
+    """Chuyển đổi các mốc thời hạn tiếng Việt phổ biến sang YYYY-MM-DD (hoặc None nếu là thường xuyên/chưa ấn định)."""
+    if not text or not isinstance(text, str):
+        return None
+    s = text.strip()
+    if not s:
+        return None
+
+    # Định dạng ISO sẵn có: YYYY-MM-DD
+    m_iso = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", s)
+    if m_iso:
+        y, mo, d = int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3))
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            return f"{y:04d}-{mo:02d}-{d:02d}"
+
+    # Định dạng dd/mm/yyyy hoặc dd-mm-yyyy hoặc dd/mm
+    m_dmy = re.search(r"\b(\d{1,2})[/\-](\d{1,2})(?:[/\-](20\d{2}))?\b", s)
+    if m_dmy:
+        d, mo = int(m_dmy.group(1)), int(m_dmy.group(2))
+        y = int(m_dmy.group(3)) if m_dmy.group(3) else datetime.now().year
+        if 1 <= mo <= 12 and 1 <= d <= 31:
+            return f"{y:04d}-{mo:02d}-{d:02d}"
+
+    # Quý I/II/III/IV năm YYYY
+    m_q = re.search(r"quý\s*(IV|III|II|I|[1-4])(?:\s*(?:năm|/)\s*(20\d{2}))?", s, re.IGNORECASE)
+    if m_q:
+        q_map = {"I": (3, 31), "1": (3, 31), "II": (6, 30), "2": (6, 30), "III": (9, 30), "3": (9, 30), "IV": (12, 31), "4": (12, 31)}
+        mo, d = q_map.get(m_q.group(1).upper(), (12, 31))
+        y = int(m_q.group(2)) if m_q.group(2) else datetime.now().year
+        return f"{y:04d}-{mo:02d}-{d:02d}"
+
+    # Tháng M/YYYY hoặc Tháng M năm YYYY
+    m_my = re.search(r"tháng\s*(\d{1,2})(?:\s*(?:năm|/)\s*(20\d{2}))?", s, re.IGNORECASE)
+    if m_my:
+        mo = int(m_my.group(1))
+        y = int(m_my.group(2)) if m_my.group(2) else datetime.now().year
+        if 1 <= mo <= 12:
+            last_day = {2: 28, 4: 30, 6: 30, 9: 30, 11: 30}.get(mo, 31)
+            return f"{y:04d}-{mo:02d}-{last_day:02d}"
+
+    return None
+
+
+def _extract_tasks_from_markdown_table(lines: List[str]) -> List[Dict[str, Any]]:
+    """Trích xuất danh sách nhiệm vụ 5 Rõ / 6 Rõ từ bảng Markdown trong trường `phu_luc` hoặc phần cuối `noi_dung`."""
+    tasks: List[Dict[str, Any]] = []
+    if not isinstance(lines, list):
+        return tasks
+
+    table_rows: List[List[str]] = []
+    for raw in lines:
+        if not isinstance(raw, str):
+            continue
+        for sub_line in raw.splitlines():
+            st = sub_line.strip()
+            if st.startswith("|") and st.endswith("|") and st.count("|") >= 3:
+                cells = [c.strip() for c in st.strip("|").split("|")]
+                # Bỏ dòng phân cách |---|---|
+                if all(re.match(r"^:?-{2,}:?$", c) or c == "" for c in cells):
+                    continue
+                table_rows.append(cells)
+
+    if len(table_rows) < 2:
+        return tasks
+
+    header = [_strip_accents(h) for h in table_rows[0]]
+
+    def _find_col(keywords: Tuple[str, ...]) -> int:
+        for idx, h in enumerate(header):
+            if any(k in h for k in keywords):
+                return idx
+        return -1
+
+    col_task = _find_col(("nhiem vu", "noi dung", "cong viec"))
+    col_lead = _find_col(("chu tri", "phu trach", "thuc hien"))
+    col_coop = _find_col(("phoi hop",))
+    col_deadline = _find_col(("thoi han", "thoi gian", "tien do", "hoan thanh"))
+    col_product = _find_col(("san pham", "chi tieu", "ket qua", "bao cao"))
+
+    if col_task == -1 or col_lead == -1:
+        return tasks
+
+    for row in table_rows[1:]:
+        if len(row) <= max(col_task, col_lead):
+            continue
+        nd = re.sub(r"\*+", "", row[col_task]).strip()
+        lead = re.sub(r"\*+", "", row[col_lead]).strip()
+        if not nd or not lead or nd in ("...", "-") or lead in ("...", "-"):
+            continue
+
+        coop = re.sub(r"\*+", "", row[col_coop]).strip() if (0 <= col_coop < len(row)) else ""
+        deadline_raw = re.sub(r"\*+", "", row[col_deadline]).strip() if (0 <= col_deadline < len(row)) else ""
+        product = re.sub(r"\*+", "", row[col_product]).strip() if (0 <= col_product < len(row)) else ""
+
+        tasks.append({
+            "co_quan_chu_tri": lead,
+            "co_quan_phoi_hop": [c.strip() for c in re.split(r"[,;]", coop) if c.strip()] if coop else [],
+            "noi_dung_nhiem_vu": nd,
+            "deadline_raw": deadline_raw,
+            "che_do_bao_cao": product,
+        })
+    return tasks
+
+
 def _sync_tasks_from_draft(wf: str, data: Dict[str, Any]) -> int:
-    """Tự động đồng bộ các nhiệm vụ giao việc từ dự thảo vừa duyệt vào Sổ Nhiệm vụ (SQLite DB)."""
+    """
+    Tự động đồng bộ các nhiệm vụ 5 Rõ / 6 Rõ từ dự thảo vừa duyệt vào Sổ Nhiệm vụ (SQLite WAL).
+    Thứ tự ưu tiên:
+      1. Danh sách cấu trúc (`tasks_5_ro`, `_tasks_5_ro`, `danh_sach_5_ro`, `phan_cong_nhiem_vu`).
+      2. Bảng Markdown trong `phu_luc` (hoặc mục PHỤ LỤC trong `noi_dung`).
+      3. Fallback regex trên các đoạn `noi_dung`.
+    """
     try:
         from server.services import db_service
-        count = 0
-        doc_payload = data.get("document_payload") or data
-        so_hieu = doc_payload.get("so_hieu", "")
 
-        noi_dung_lines = doc_payload.get("noi_dung", [])
-        if isinstance(noi_dung_lines, list):
-            for line in noi_dung_lines:
+        doc_payload = data.get("document_payload") if isinstance(data.get("document_payload"), dict) else (
+            data if isinstance(data, dict) else {}
+        )
+        so_hieu = (doc_payload.get("so_hieu") or "").strip()
+        extracted: List[Dict[str, Any]] = []
+
+        # Ưu tiên 1: Các danh sách cấu trúc có sẵn
+        structured_sources = []
+        for container in (data, doc_payload):
+            if not isinstance(container, dict):
+                continue
+            for key in ("tasks_5_ro", "_tasks_5_ro", "danh_sach_5_ro", "phan_cong_nhiem_vu"):
+                val = container.get(key)
+                if isinstance(val, list) and val:
+                    structured_sources.extend(val)
+
+        for item in structured_sources:
+            if not isinstance(item, dict):
+                continue
+            cq = (item.get("co_quan_chu_tri") or item.get("don_vi_chu_tri") or "").strip()
+            nd = (
+                item.get("noi_dung_cong_viec")
+                or item.get("noi_dung_nhiem_vu")
+                or item.get("nhiem_vu")
+                or ""
+            ).strip()
+            if not cq or not nd:
+                continue
+            phoi_hop = item.get("co_quan_phoi_hop") or []
+            if isinstance(phoi_hop, str):
+                phoi_hop = [x.strip() for x in re.split(r"[,;]", phoi_hop) if x.strip()]
+            extracted.append({
+                "co_quan_chu_tri": cq,
+                "co_quan_phoi_hop": phoi_hop,
+                "noi_dung_nhiem_vu": nd,
+                "deadline_raw": str(item.get("thoi_han") or item.get("deadline_date") or ""),
+                "che_do_bao_cao": str(item.get("che_do_bao_cao") or item.get("san_pham") or ""),
+            })
+
+        # Ưu tiên 2: Bảng Markdown trong phu_luc (hoặc phần PHỤ LỤC trong noi_dung)
+        if not extracted:
+            phu_luc_lines = doc_payload.get("phu_luc")
+            if isinstance(phu_luc_lines, str):
+                phu_luc_lines = phu_luc_lines.splitlines()
+            if isinstance(phu_luc_lines, list) and phu_luc_lines:
+                extracted.extend(_extract_tasks_from_markdown_table(phu_luc_lines))
+
+        if not extracted and isinstance(doc_payload.get("noi_dung"), list):
+            extracted.extend(_extract_tasks_from_markdown_table(doc_payload["noi_dung"]))
+
+        # Ưu tiên 3: Fallback regex nâng cao trên noi_dung
+        if not extracted and isinstance(doc_payload.get("noi_dung"), list):
+            agency_pattern = (
+                r"(?:Giao\s+|[0-9]+\.\s*|\*{2})"
+                r"\*{0,2}(Uỷ ban nhân dân xã|Ủy ban nhân dân xã|UBND xã|"
+                r"Ban Xây dựng Đảng(?:\s*xã)?|"
+                r"(?:Cơ quan\s+)?Uỷ ban Kiểm tra(?:\s*Đảng uỷ)?|UBKT(?:\s*Đảng uỷ)?|"
+                r"(?:Cơ quan\s+)?(?:Uỷ ban\s+)?MTTQ(?:VN)?(?:\s*và các (?:đoàn thể|tổ chức chính trị - xã hội))?(?:\s*xã)?|"
+                r"Văn phòng Đảng uỷ(?:\s*xã)?|"
+                r"Đảng bộ Quân sự(?:\s*xã)?|Công an xã|"
+                r"Các chi(?:,\s*đảng)? bộ trực thuộc(?:\s*Đảng uỷ)?)\*{0,2}\s*[:\-]\s*(.+)"
+            )
+            for line in doc_payload["noi_dung"]:
                 if not isinstance(line, str):
                     continue
-                # Nhận diện dòng giao việc theo cơ quan
-                m = re.search(r'(?:Giao\s+|[0-9]+\.\s+)(Uỷ ban nhân dân xã|UBND xã|Ban Xây dựng Đảng|Cơ quan Uỷ ban Kiểm tra|UBKT|MTTQ|Văn phòng Đảng uỷ)\s*[:\-]\s*(.+)', line, re.IGNORECASE)
+                m = re.search(agency_pattern, line, re.IGNORECASE)
                 if m:
-                    cq = m.group(1).strip()
-                    nd = m.group(2).strip()
-                    cq_code = "UBND" if "UBND" in cq or "Uỷ ban nhân dân" in cq else ("BXDD" if "Xây dựng" in cq else ("UBKT" if "Kiểm tra" in cq else ("MTTQ" if "MTTQ" in cq else "VPDU")))
+                    cq = re.sub(r"\*+", "", m.group(1)).strip()
+                    nd = re.sub(r"\*+", "", m.group(2)).strip()
+                    if cq and nd:
+                        extracted.append({
+                            "co_quan_chu_tri": cq,
+                            "co_quan_phoi_hop": [],
+                            "noi_dung_nhiem_vu": nd,
+                            "deadline_raw": nd,
+                            "che_do_bao_cao": "",
+                        })
 
-                    deadline_date = datetime.now().strftime("%Y-%m-%d")
-                    dl_match = re.search(r'(?:hoàn thành|báo cáo|trình)?\s*(?:trước|trong)?\s*ngày\s*([0-9]{1,2})[\/\-]([0-9]{1,2})(?:[\/\-]([0-9]{4}))?', nd, re.IGNORECASE)
-                    if dl_match:
-                        d = int(dl_match.group(1))
-                        m_val = int(dl_match.group(2))
-                        y = int(dl_match.group(3)) if dl_match.group(3) else datetime.now().year
-                        deadline_date = f"{y}-{m_val:02d}-{d:02d}"
+        count = 0
+        seen_keys = set()
+        for t in extracted:
+            cq = t["co_quan_chu_tri"]
+            nd = t["noi_dung_nhiem_vu"]
+            cq_code = _map_agency_to_code(cq)
+            dedup_key = f"{cq_code}::{_strip_accents(nd[:80])}"
+            if dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
 
-                    db_service.add_or_update_task({
-                        "so_hieu_vb": so_hieu,
-                        "co_quan_chu_tri": cq,
-                        "co_quan_chu_tri_code": cq_code,
-                        "noi_dung_nhiem_vu": nd[:250],
-                        "deadline_date": deadline_date,
-                        "created_from_wf": wf,
-                    })
-                    count += 1
+            deadline_iso = _parse_vietnamese_deadline(t.get("deadline_raw", "")) or _parse_vietnamese_deadline(nd)
+            db_service.add_or_update_task({
+                "so_hieu_vb": so_hieu,
+                "co_quan_chu_tri": cq,
+                "co_quan_chu_tri_code": cq_code,
+                "co_quan_phoi_hop": t.get("co_quan_phoi_hop", []),
+                "noi_dung_nhiem_vu": nd[:300],
+                "deadline_date": deadline_iso,
+                "deadline_type": "EXACT" if deadline_iso else "FLEXIBLE",
+                "che_do_bao_cao": t.get("che_do_bao_cao", ""),
+                "created_from_wf": wf,
+            })
+            count += 1
         return count
     except Exception as ex:
         logger.warning(f"Lỗi khi đồng bộ nhiệm vụ vào CSDL: {ex}")
         return 0
 
 
-def _confirm(s: Dict[str, Any]) -> Dict[str, Any]:
+def _confirm(s: Dict[str, Any], include_bc_tham_dinh: bool = False) -> Dict[str, Any]:
     pending = s["pending"]
     if not pending:
         return _reply(s, "Hiện không có dự thảo nào đang chờ duyệt.")
     wf, data = pending["workflow"], pending["data"]
+    source_text = pending.get("source_text", "")
 
     files = []
     if wf == "party_doc":
+        fixed_data, _, _ = _apply_doc_linter(data, source_text=source_text)
+        data = fixed_data or data
         path = export_party_document(data)
         doc_type_label = data.get("doc_type", "CV")
         files.append({
@@ -855,13 +1343,31 @@ def _confirm(s: Dict[str, Any]) -> Dict[str, Any]:
     elif wf == "wf4_tham_dinh":
         labels = {
             "bc_tham_dinh": "Báo cáo thẩm định (-BC/VPĐU)",
-            "du_thao_chuan_hoa": "Dự thảo đã chuẩn hoá (HD 05)",
-            "cv_lay_y_kien_btv": "Công văn xin ý kiến BTV (-CV/ĐU)",
+            "du_thao_chuan_hoa": "Dự thảo đã chuẩn hoá",
+            "cv_lay_y_kien_btv": "Công văn góp ý BTV (-CV/ĐU)",
         }
+        # Hậu kiểm lần cuối trước khi xuất Word
+        for key in ("du_thao_hoan_chinh_payload", "cv_lay_y_kien_btv_payload", "bc_tham_dinh_payload"):
+            if isinstance(data.get(key), dict):
+                fixed, _, _ = _apply_doc_linter(data[key], source_text=source_text)
+                data[key] = fixed
+
         source_docx = data.get("_source_docx_path")
-        for key, path in generate_appraisal_documents(data, source_docx_path=source_docx).items():
+        try:
+            generated = generate_appraisal_documents(
+                data,
+                source_docx_path=source_docx,
+                include_bc_tham_dinh=include_bc_tham_dinh,
+            )
+        except TypeError:
+            generated = generate_appraisal_documents(data, source_docx_path=source_docx)
+        for key, path in generated.items():
+            if key == "bc_tham_dinh" and not include_bc_tham_dinh:
+                continue
             files.append({"label": labels.get(key, key), "name": Path(path).name, "url": _download_url(path)})
     else:
+        fixed_payload, _, _ = _apply_doc_linter(data["document_payload"], source_text=source_text)
+        data["document_payload"] = fixed_payload or data["document_payload"]
         gen = {
             "wf1_tong_hop_bao_cao": generate_weekly_report_docx,
             "wf2_thong_bao_ket_luan": generate_meeting_conclusion_docx,
@@ -870,7 +1376,6 @@ def _confirm(s: Dict[str, Any]) -> Dict[str, Any]:
         path = gen(data["document_payload"])
         files.append({"label": WORKFLOWS[wf], "name": Path(path).name, "url": _download_url(path)})
 
-    # Tự động đồng bộ các đầu việc mới vào Sổ Nhiệm vụ (SQLite WAL)
     synced_tasks = _sync_tasks_from_draft(wf, data)
 
     s["pending"] = None
@@ -884,6 +1389,10 @@ def _confirm(s: Dict[str, Any]) -> Dict[str, Any]:
         files=files,
     )
 
+
+# ==============================================================================
+# RAG CONTEXT & AGENTIC MULTI-STEP TOOL-CALLING LOOP
+# ==============================================================================
 
 def _build_rag_context_messages(message: str, history: List[Dict[str, str]]) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]], Optional[Dict[str, Any]]]:
     """
@@ -921,7 +1430,7 @@ def _build_rag_context_messages(message: str, history: List[Dict[str, str]]) -> 
                     nf_list = ", ".join(rag_res["not_found"])
                     rag_msgs.append({
                         "role": "system",
-                        "content": f"[THÔNG BÁO TRA CỨU]: Cán bộ hỏi thông tin về văn bản '{nf_list}', nhưng Kho CSDL hiện CHƯA LƯU TRỮ văn bản này. Đồng chí hãy trả lời trung thực, rõ ràng rằng hệ thống chưa có dữ liệu văn bản này trong kho và sẵn sàng tiếp nhận để nạp bổ sung nếu cán bộ có văn bản gốc."
+                        "content": f"[THÔNG BÁO TRA CỨU]: Cán bộ hỏi thông tin về văn bản '{nf_list}', nhưng Kho CSDL hiện CHƯA LƯU TRỮ văn bản này. Đồng chí hãy trả lời trung thực rằng hệ thống chưa có văn bản này trong kho và sẵn sàng nạp bổ sung nếu cán bộ cung cấp."
                     })
             except Exception as ex:
                 logger.warning(f"Lỗi fallback Hybrid RAG sau DIRECT_HIT: {ex}")
@@ -951,14 +1460,207 @@ def _build_rag_context_messages(message: str, history: List[Dict[str, str]]) -> 
     return rag_msgs, citations, stats_info
 
 
+_AGENTIC_TRIGGERS = {
+    "tasks": re.compile(
+        r"(sổ\s*nhiệm\s*vụ|nhiệm\s*vụ\s*(?:đã\s*giao|đang|chưa|quá\s*hạn|nào)|quá\s*hạn|trễ\s*hạn|đến\s*hạn|đầu\s*việc|việc\s*giao|tiến\s*độ\s*thực\s*hiện)",
+        re.IGNORECASE,
+    ),
+    "cadres": re.compile(
+        r"(danh\s*bạ|số\s*điện\s*thoại|sđt|ai\s*phụ\s*trách|cán\s*bộ\s*nào|chức\s*vụ\s*của|lãnh\s*đạo\s*(?:ubnd|ban|ubkt|mttq|văn\s*phòng)|trưởng\s*ban|chủ\s*nhiệm\s*ubkt|chánh\s*văn\s*phòng)",
+        re.IGNORECASE,
+    ),
+    "indicators": re.compile(
+        r"(chỉ\s*tiêu\s*(?:đại\s*hội|nhiệm\s*kỳ|kinh\s*tế|xây\s*dựng\s*đảng|xã\s*hội|quốc\s*phòng|chuyển\s*đổi\s*số|pháp\s*lệnh)|khâu\s*đột\s*phá|nghị\s*quyết\s*đại\s*hội)",
+        re.IGNORECASE,
+    ),
+    "graph": re.compile(
+        r"(thay\s*thế|hết\s*hiệu\s*lực|còn\s*hiệu\s*lực|đồ\s*thị|liên\s*kết\s*văn\s*bản|căn\s*cứ\s*văn\s*bản\s*nào|văn\s*bản\s*nào\s*triển\s*khai)",
+        re.IGNORECASE,
+    ),
+    "multi": re.compile(
+        r"(đối\s*chiếu|kiểm\s*tra\s*chéo|tổng\s*hợp\s*tình\s*hình|so\s*sánh.*với|thống\s*kê\s*kho)",
+        re.IGNORECASE,
+    ),
+}
+
+
+def _should_use_agentic_tools(message: str) -> bool:
+    """
+    Nhận diện câu hỏi tra cứu đa nguồn / CSDL nghiệp vụ (nhiệm vụ 5 Rõ, danh bạ, chỉ tiêu Đại hội,
+    đồ thị hiệu lực văn bản, đối chiếu chéo) để kích hoạt Agentic Multi-Step Tool-Calling Loop.
+    """
+    if not message or len(message.strip()) < 6:
+        return False
+    hits = sum(1 for pat in _AGENTIC_TRIGGERS.values() if pat.search(message))
+    return hits >= 1
+
+
+def _deterministic_fallback_tools(message: str) -> List[Tuple[str, Dict[str, Any]]]:
+    """Lựa chọn công cụ dự phòng xác định nếu bước lập kế hoạch AI gặp lỗi mạng/JSON."""
+    calls: List[Tuple[str, Dict[str, Any]]] = []
+    if _AGENTIC_TRIGGERS["tasks"].search(message):
+        qua_han = bool(re.search(r"quá\s*hạn|trễ\s*hạn", message, re.IGNORECASE))
+        cq = ""
+        for kw, code in (("ubnd", "UBND"), ("xây dựng đảng", "BXDD"), ("ubkt", "UBKT"), ("kiểm tra", "UBKT"), ("mttq", "MTTQ"), ("văn phòng", "VPDU")):
+            if kw in message.lower():
+                cq = code
+                break
+        calls.append(("query_tasks_db", {"co_quan": cq, "qua_han_only": qua_han}))
+    if _AGENTIC_TRIGGERS["cadres"].search(message):
+        calls.append(("query_cadre_directory", {"keyword": ""}))
+    if _AGENTIC_TRIGGERS["indicators"].search(message):
+        linh_vuc = "chuyển đổi số" if re.search(r"chuyển\s*đổi\s*số|cđs|57", message, re.IGNORECASE) else ""
+        calls.append(("query_indicators_db", {"linh_vuc": linh_vuc}))
+    if _AGENTIC_TRIGGERS["graph"].search(message):
+        m_sh = re.search(r"\b(\d+[-/][A-Za-zĐđ]+(?:/[A-Za-zĐđ]+)?)\b", message)
+        if m_sh:
+            calls.append(("lookup_document_and_graph", {"so_hieu": m_sh.group(1)}))
+    if _AGENTIC_TRIGGERS["multi"].search(message) and not calls:
+        calls.append(("get_rag_statistics", {}))
+    return calls[:3]
+
+
+async def _run_agentic_tool_loop(
+    message: str,
+    history: List[Dict[str, str]],
+) -> Tuple[List[Dict[str, str]], List[Dict[str, Any]], List[str]]:
+    """
+    Vòng lặp Agentic Multi-Step Tool-Calling nhẹ (tối đa 3 vòng):
+    - Hoạt động đồng nhất trên Gemini, DeepSeek Cloud và Local Ollama (qua JSON planner + agent_tools).
+    - Thu thập dữ liệu thực chứng từ Sổ Nhiệm vụ, Danh bạ, Hệ chỉ tiêu, Đồ thị văn bản & Hybrid RAG.
+    - Luôn có fallback an toàn để không bao giờ làm gián đoạn luồng Chat hoặc SSE Streaming.
+    """
+    from server.services import agent_tools
+
+    if not _should_use_agentic_tools(message):
+        return [], [], []
+
+    tool_catalog = [
+        {
+            "name": item["function"]["name"],
+            "description": item["function"]["description"],
+            "parameters": item["function"]["parameters"]["properties"],
+        }
+        for item in agent_tools.TOOL_SCHEMAS
+        if item["function"]["name"] != "lint_and_audit_draft"  # chỉ dùng nhóm tra cứu trong chế độ hỏi đáp
+    ]
+
+    planner_system = (
+        "Bạn là Bộ điều phối công cụ tra cứu thực chứng (Agentic Tool Planner) cho Văn phòng Đảng uỷ xã Công Hải.\n"
+        "Dựa trên câu hỏi của cán bộ và kết quả các công cụ đã chạy (nếu có), hãy quyết định cần gọi thêm công cụ nào để trả lời chính xác 100%.\n"
+        f"DANH SÁCH CÔNG CỤ KHẢ DỤNG:\n{json.dumps(tool_catalog, ensure_ascii=False)}\n\n"
+        "QUY TẮC:\n"
+        "- Chỉ gọi những công cụ thực sự cần thiết (tối đa 2 công cụ mỗi vòng, tối đa 3 vòng).\n"
+        "- Khi đã có đủ dữ liệu thực chứng để trả lời câu hỏi, trả về `{\"done\": true, \"tool_calls\": []}`.\n"
+        "- Trả về ĐÚNG cú pháp JSON: {\"done\": false, \"tool_calls\": [{\"name\": \"...\", \"arguments\": {...}}]}"
+    )
+
+    executed_keys = set()
+    observations: List[str] = []
+    collected_citations: List[Dict[str, Any]] = []
+    tools_used: List[str] = []
+
+    recent_hist = "\n".join(
+        f"- {h.get('role')}: {str(h.get('content', ''))[:200]}"
+        for h in (history or [])[-4:]
+    )
+
+    for round_idx in range(1, MAX_AGENTIC_TOOL_ROUNDS + 1):
+        obs_text = "\n\n".join(observations) if observations else "(Chưa gọi công cụ nào)"
+        planner_msgs = [
+            {"role": "system", "content": planner_system},
+            {
+                "role": "user",
+                "content": (
+                    f"Ngữ cảnh gần đây:\n{recent_hist or '(Mới)'}\n\n"
+                    f"Câu hỏi hiện tại của cán bộ: {message}\n\n"
+                    f"Vòng {round_idx}/{MAX_AGENTIC_TOOL_ROUNDS} — Dữ liệu đã thu thập:\n{obs_text}"
+                ),
+            },
+        ]
+
+        planned_calls: List[Tuple[str, Dict[str, Any]]] = []
+        done_flag = False
+        try:
+            plan_res = await default_ai_client.call_chat_async(
+                planner_msgs, temperature=0.0, max_tokens=450, json_mode=True
+            )
+            plan_data = plan_res.get("data") if isinstance(plan_res.get("data"), dict) else {}
+            done_flag = bool(plan_data.get("done"))
+            raw_calls = plan_data.get("tool_calls") or []
+            if isinstance(raw_calls, list):
+                for tc in raw_calls[:2]:
+                    if isinstance(tc, dict) and tc.get("name"):
+                        planned_calls.append((str(tc["name"]), tc.get("arguments") if isinstance(tc.get("arguments"), dict) else {}))
+        except Exception as ex:
+            logger.warning(f"Agentic planner lỗi ở vòng {round_idx}, dùng fallback xác định: {ex}")
+            if round_idx == 1:
+                planned_calls = _deterministic_fallback_tools(message)
+            else:
+                break
+
+        if done_flag or not planned_calls:
+            break
+
+        ran_any = False
+        for t_name, t_args in planned_calls:
+            call_key = f"{t_name}::{json.dumps(t_args, sort_keys=True, ensure_ascii=False)}"
+            if call_key in executed_keys:
+                continue
+            executed_keys.add(call_key)
+            ran_any = True
+
+            result = agent_tools.execute_tool(t_name, t_args)
+            tools_used.append(t_name)
+            formatted = agent_tools.format_tool_result_for_llm(result, max_chars=5500)
+            observations.append(f"[KẾT QUẢ CÔNG CỤ `{t_name}` (vòng {round_idx})]:\n{formatted}")
+
+            # Gom trích dẫn RAG nếu tool trả về
+            if isinstance(result.get("citations"), list):
+                collected_citations.extend(result["citations"])
+            elif isinstance(result.get("documents"), list):
+                for doc in result["documents"]:
+                    if doc.get("so_hieu_vb"):
+                        collected_citations.append({
+                            "so_hieu": doc.get("so_hieu_vb", ""),
+                            "trich_yeu": doc.get("trich_yeu", ""),
+                            "tier": "ĐỒ THỊ VĂN BẢN",
+                        })
+
+        if not ran_any:
+            break
+
+    if not observations:
+        return [], [], []
+
+    tool_system_msg = {
+        "role": "system",
+        "content": (
+            "=== DỮ LIỆU THỰC CHỨNG TỪ HỆ THỐNG CÔNG CỤ TRA CỨU ĐA NGUỒN (AGENTIC TOOLS) ===\n"
+            "Hãy tổng hợp chính xác các dữ liệu dưới đây để trả lời đồng chí. "
+            "Nếu có cảnh báo `BI_THAY_THE` hoặc nhiệm vụ `is_overdue: true`, cần nêu rõ.\n\n"
+            + "\n\n".join(observations)
+        ),
+    }
+    logger.info(f"Agentic Tool Loop hoàn tất: đã gọi {tools_used}")
+    return [tool_system_msg], collected_citations, tools_used
+
+
 async def _chat(s: Dict[str, Any], message: str) -> Dict[str, Any]:
     core_rules = get_core_rules()
     local_facts = get_local_knowledge_summary()
     msgs = [{"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\n{core_rules}\n\n{local_facts}"}]
 
-    # 1. Phân tích ý định & thực thể câu truy vấn (Query Analyzer & Anaphora Resolver)
-    rag_msgs, citations, stats_info = _build_rag_context_messages(message, s.get("history", []))
+    # 1. Truy xuất RAG nền tảng
+    rag_msgs, citations, _ = _build_rag_context_messages(message, s.get("history", []))
     msgs.extend(rag_msgs)
+
+    # 2. Agentic Multi-Step Tool-Calling (tối đa 3 vòng) cho câu hỏi đa nguồn / CSDL nghiệp vụ
+    tool_msgs, tool_citations, tools_used = await _run_agentic_tool_loop(message, s.get("history", []))
+    if tool_msgs:
+        msgs.extend(tool_msgs)
+    if tool_citations:
+        citations = list(citations or []) + tool_citations
 
     new_atts = [a for a in s["attachments"] if not a["used"]]
     if new_atts:
@@ -969,8 +1671,7 @@ async def _chat(s: Dict[str, Any], message: str) -> Dict[str, Any]:
 
     reply_content = res.get("content", "").strip() or "Xin lỗi, tôi chưa có câu trả lời."
     web_sources = res.get("web_sources", []) or default_ai_client.get_last_web_sources()
-    
-    # Khử trùng lặp trích dẫn RAG để lưu ngầm vào audit log (không in ra khung chat để giữ phản hồi ngắn gọn)
+
     unique_citations = []
     if citations:
         seen_so_hieu = set()
@@ -980,7 +1681,6 @@ async def _chat(s: Dict[str, Any], message: str) -> Dict[str, Any]:
                 seen_so_hieu.add(so)
                 unique_citations.append(c)
 
-    # Khuyến cáo trách nhiệm công vụ bắt buộc ở cuối câu trả lời
     disclaimer = "\n\n*Lưu ý: Cán bộ tham mưu chịu trách nhiệm toàn diện về tính chính xác và tính pháp lý của thông tin khi sử dụng thông tin từ AI.*"
     if disclaimer.strip() not in reply_content:
         reply_content += disclaimer
@@ -988,14 +1688,43 @@ async def _chat(s: Dict[str, Any], message: str) -> Dict[str, Any]:
     return _reply(
         s,
         reply_content,
-        rag_sources=unique_citations if citations else [],
+        rag_sources=unique_citations if unique_citations else [],
         web_sources=web_sources if web_sources else [],
+        tools_used=tools_used,
     )
 
 
 # ==============================================================================
-# HÀM CÔNG KHAI
+# HÀM CÔNG KHAI (WEB SYNC / ZALO & WEB SSE STREAM)
 # ==============================================================================
+
+def _parse_approval_command(
+    action: str,
+    message: str,
+    has_pending: bool,
+) -> Tuple[bool, bool, bool]:
+    """
+    Nhận diện lệnh duyệt / duyệt kèm BC thẩm định / huỷ.
+    Trả về tuple: (is_confirm, include_bc_tham_dinh, is_cancel)
+    """
+    clean_msg = re.sub(r"^\s*\[@[^\]]+\]\s*", "", message)
+    clean_msg = re.sub(r"^\s*@Bot(?:\s+VPĐU(?:\s+Công\s+Hải)?)?\s*[:,\-]?\s*", "", clean_msg, flags=re.IGNORECASE)
+    clean_msg = re.sub(r"^\s*@[^\s]+\s*", "", clean_msg).strip()
+    core_msg = clean_msg.rstrip(".!?,;: ")
+
+    if action == "confirm_with_bc":
+        return True, True, False
+    if has_pending and len(core_msg) < 60 and (CONFIRM_WITH_BC_RE.search(core_msg) or CONFIRM_WITH_BC_RE.search(message)):
+        return True, True, False
+
+    if action == "confirm" or (has_pending and len(core_msg) < 40 and (CONFIRM_RE.search(core_msg) or CONFIRM_RE.search(message))):
+        return True, False, False
+
+    if action == "cancel" or (has_pending and len(core_msg) < 40 and (CANCEL_RE.search(core_msg) or CANCEL_RE.search(message))):
+        return False, False, True
+
+    return False, False, False
+
 
 async def handle_chat(
     session_id: Optional[str],
@@ -1008,7 +1737,6 @@ async def handle_chat(
     message = (message or "").strip()
     action = (action or "").strip()
 
-    # Nếu cán bộ chủ động gửi kèm tệp trong tin nhắn hiện tại, đảm bảo tệp chưa bị đánh dấu used
     if attachment_ids:
         att_id_set = set(attachment_ids)
         for a in s.get("attachments", []):
@@ -1018,7 +1746,6 @@ async def handle_chat(
     new_atts = [a for a in s["attachments"] if not a["used"]]
     start_time = time.time()
 
-    # Tự động nạp và duy trì danh tính cán bộ từ token nếu phiên chưa có
     if token and not s.get("can_bo"):
         try:
             from server.routers.auth import ACTIVE_TOKENS
@@ -1048,7 +1775,6 @@ async def handle_chat(
     def done(result: Dict[str, Any]) -> Dict[str, Any]:
         result["session_id"] = session_id
 
-        # LƯU TOÀN BỘ NHẬT KÝ HỘI THOẠI 100% ĐẦY ĐỦ (CẢ CÁN BỘ ĐĂNG NHẬP & CHẾ ĐỘ KHÁCH)
         can_bo = s.get("can_bo")
         latency_ms = int((time.time() - start_time) * 1000)
         names = ", ".join(a["name"] for a in s["attachments"])
@@ -1067,7 +1793,6 @@ async def handle_chat(
             vai_tro = "khach"
             can_bo_id = None
 
-        # Ghi nhật ký vào CSDL SQLite WAL (Chỉ ghi kênh Web; kênh Zalo do zalo_webhook.py tự ghi độc quyền để tránh trùng lặp)
         is_zalo_session = bool(session_id and str(session_id).startswith("zalo_"))
         if (message or reply_text or action) and not is_zalo_session:
             try:
@@ -1087,7 +1812,6 @@ async def handle_chat(
                     "latency_ms": latency_ms,
                     "rag_sources": json.dumps(result.get("rag_sources", []), ensure_ascii=False) if result.get("rag_sources") else "",
                 })
-                # Ghi nhật ký audit chuẩn hoá ra log file
                 rag_list = result.get("rag_sources", [])
                 rag_summary = ", ".join(f"{c.get('so_hieu')} ({c.get('tier')})" for c in rag_list) if rag_list else "Không dùng RAG"
                 logger.info(
@@ -1099,16 +1823,15 @@ async def handle_chat(
             except Exception as log_ex:
                 logger.warning(f"Lỗi lưu nhật ký chat: {log_ex}")
 
-        # Đồng bộ trạng thái phiên (attachments, pending, awaiting) vào SQLite WAL bền vững
         _sync_session_to_db(session_id, s)
         return result
 
-    # 0. Xử lý lệnh xoá lịch sử / làm mới phiên làm việc (Chat Command hoặc Action)
+    # 0. Xử lý lệnh xoá lịch sử / làm mới phiên làm việc
     is_clear_action = action in ("clear_history", "reset", "clear")
     is_clear_cmd = bool(re.search(
-        r'^\s*(?:/clear|/reset|xoá\s*lịch\s*sử|xóa\s*lịch\s*sử|xoá\s*tin\s*nhắn|xóa\s*tin\s*nhắn|xoá\s*cuộc\s*trò\s*chuyện|xóa\s*cuộc\s*trò\s*chuyện|xoá\s*hội\s*thoại|xóa\s*hội\s*thoại|làm\s*mới|bắt\s*đầu\s*lại)\s*$',
+        r"^\s*(?:/clear|/reset|xoá\s*lịch\s*sử|xóa\s*lịch\s*sử|xoá\s*tin\s*nhắn|xóa\s*tin\s*nhắn|xoá\s*cuộc\s*trò\s*chuyện|xóa\s*cuộc\s*trò\s*chuyện|xoá\s*hội\s*thoại|xóa\s*hội\s*thoại|làm\s*mới|bắt\s*đầu\s*lại)\s*$",
         message,
-        re.IGNORECASE
+        re.IGNORECASE,
     ))
 
     if is_clear_action or is_clear_cmd:
@@ -1120,23 +1843,15 @@ async def handle_chat(
         )
         return {"session_id": session_id, "reply": reply, "actions": [], "files": [], "preview": []}
 
-    # Ghi lịch sử phía người dùng
     if message or new_atts:
         names = ", ".join(a["name"] for a in new_atts)
         s["history"].append({"role": "user", "content": (message or "(gửi tệp)") + (f"\n[Đính kèm: {names}]" if names else "")})
 
     try:
-        # 1. Nút bấm / lệnh duyệt - huỷ
-        clean_msg = re.sub(r'^\s*\[@[^\]]+\]\s*', '', message)
-        clean_msg = re.sub(r'^\s*@Bot(?:\s+VPĐU(?:\s+Công\s+Hải)?)?\s*[:,\-]?\s*', '', clean_msg, flags=re.IGNORECASE)
-        clean_msg = re.sub(r'^\s*@[^\s]+\s*', '', clean_msg).strip()
-        core_msg = clean_msg.rstrip('.!?,;: ')
-
-        is_confirm = action == "confirm" or (s["pending"] and len(core_msg) < 40 and (CONFIRM_RE.search(core_msg) or CONFIRM_RE.search(message)))
-        is_cancel = action == "cancel" or (s["pending"] and len(core_msg) < 40 and (CANCEL_RE.search(core_msg) or CANCEL_RE.search(message)))
-
+        # 1. Nút bấm / lệnh duyệt - duyệt kèm BC thẩm định - huỷ
+        is_confirm, include_bc, is_cancel = _parse_approval_command(action, message, bool(s.get("pending")))
         if is_confirm:
-            return done(_confirm(s))
+            return done(_confirm(s, include_bc_tham_dinh=include_bc))
         if is_cancel:
             s["pending"] = None
             return done(_reply(s, "Đã huỷ dự thảo. Đồng chí cần tôi làm việc gì tiếp theo?"))
@@ -1180,11 +1895,11 @@ async def handle_chat(
         advice = (
             "Đồng chí thử gửi lại lệnh hoặc chuyển sang mô hình Qwen 2.5 (3B) / DeepSeek-R1 để thử lại."
             if default_ai_client.is_local()
-            else "Đồng chí thử gửi lại lệnh. Nếu lỗi lặp lại, kiểm tra kết nối mạng hoặc số dư DeepSeek."
+            else "Đồng chí thử gửi lại lệnh. Nếu lỗi lặp lại, kiểm tra kết nối mạng hoặc khoá API."
         )
         result = _reply(s, f"❌ Có lỗi khi xử lý: {ex}\n\n{advice}")
         if s["pending"]:
-            result["actions"] = _approval_actions(False)
+            result["actions"] = _approval_actions(False, wf=s["pending"].get("workflow", ""))
         return done(result)
 
 
@@ -1197,10 +1912,7 @@ async def handle_chat_stream(
 ) -> AsyncGenerator[str, None]:
     """
     Xử lý hội thoại dạng Streaming SSE (Server-Sent Events) dành cho Web Frontend.
-    Phát các sự kiện SSE chuẩn:
-      - event: meta -> session_id và trích dẫn RAG
-      - event: token -> từng chunk văn bản
-      - event: done -> kết quả hoàn tất kèm action, file, preview
+    Hỗ trợ đầy đủ Agentic Multi-Step Tool-Calling, kiểm định doc_linter và luồng duyệt WF4 (`confirm_with_bc`).
     """
     session_id, s = get_session(session_id)
     message = (message or "").strip()
@@ -1215,7 +1927,6 @@ async def handle_chat_stream(
     new_atts = [a for a in s["attachments"] if not a["used"]]
     start_time = time.time()
 
-    # Nạp danh tính cán bộ từ token nếu có
     if token and not s.get("can_bo"):
         try:
             from server.routers.auth import ACTIVE_TOKENS
@@ -1242,10 +1953,8 @@ async def handle_chat_stream(
         except Exception as auth_ex:
             logger.warning(f"Lỗi nạp danh tính từ token (stream): {auth_ex}")
 
-    # Phát event meta khởi tạo
     yield f"event: meta\ndata: {json.dumps({'session_id': session_id, 'status': 'start'}, ensure_ascii=False)}\n\n"
 
-    # Helper ghi nhận kết quả và lưu log
     def _finalize_and_log(result: Dict[str, Any]) -> Dict[str, Any]:
         result["session_id"] = session_id
         can_bo = s.get("can_bo")
@@ -1294,9 +2003,9 @@ async def handle_chat_stream(
     # 0. Lệnh xoá lịch sử
     is_clear_action = action in ("clear_history", "reset", "clear")
     is_clear_cmd = bool(re.search(
-        r'^\s*(?:/clear|/reset|xoá\s*lịch\s*sử|xóa\s*lịch\s*sử|xoá\s*tin\s*nhắn|xóa\s*tin\s*nhắn|xoá\s*cuộc\s*trò\s*chuyện|xóa\s*cuộc\s*trò\s*chuyện|xoá\s*hội\s*thoại|xóa\s*hội\s*thoại|làm\s*mới|bắt\s*đầu\s*lại)\s*$',
+        r"^\s*(?:/clear|/reset|xoá\s*lịch\s*sử|xóa\s*lịch\s*sử|xoá\s*tin\s*nhắn|xóa\s*tin\s*nhắn|xoá\s*cuộc\s*trò\s*chuyện|xóa\s*cuộc\s*trò\s*chuyện|xoá\s*hội\s*thoại|xóa\s*hội\s*thoại|làm\s*mới|bắt\s*đầu\s*lại)\s*$",
         message,
-        re.IGNORECASE
+        re.IGNORECASE,
     ))
     if is_clear_action or is_clear_cmd:
         clear_session_history(session_id, delete_logs_in_db=True)
@@ -1311,22 +2020,14 @@ async def handle_chat_stream(
         yield f"event: done\ndata: {json.dumps(res, ensure_ascii=False)}\n\n"
         return
 
-    # Ghi lịch sử người dùng
     if message or new_atts:
         names = ", ".join(a["name"] for a in new_atts)
         s["history"].append({"role": "user", "content": (message or "(gửi tệp)") + (f"\n[Đính kèm: {names}]" if names else "")})
 
     try:
-        clean_msg = re.sub(r'^\s*\[@[^\]]+\]\s*', '', message)
-        clean_msg = re.sub(r'^\s*@Bot(?:\s+VPĐU(?:\s+Công\s+Hải)?)?\s*[:,\-]?\s*', '', clean_msg, flags=re.IGNORECASE)
-        clean_msg = re.sub(r'^\s*@[^\s]+\s*', '', clean_msg).strip()
-        core_msg = clean_msg.rstrip('.!?,;: ')
-
-        is_confirm = action == "confirm" or (s["pending"] and len(core_msg) < 40 and (CONFIRM_RE.search(core_msg) or CONFIRM_RE.search(message)))
-        is_cancel = action == "cancel" or (s["pending"] and len(core_msg) < 40 and (CANCEL_RE.search(core_msg) or CANCEL_RE.search(message)))
-
+        is_confirm, include_bc, is_cancel = _parse_approval_command(action, message, bool(s.get("pending")))
         if is_confirm:
-            res = _finalize_and_log(_confirm(s))
+            res = _finalize_and_log(_confirm(s, include_bc_tham_dinh=include_bc))
             yield f"event: token\ndata: {json.dumps({'chunk': res.get('reply', '')}, ensure_ascii=False)}\n\n"
             yield f"event: done\ndata: {json.dumps(res, ensure_ascii=False)}\n\n"
             return
@@ -1378,7 +2079,7 @@ async def handle_chat_stream(
             intent = s["awaiting"]
         logger.info(f"[chat-stream] intent={intent} | message={message[:80]}")
 
-        # LUỒNG STREAMING TRỰC TIẾP CHO Ý ĐỊNH TRÒ CHUYỆN & TRA CỨU
+        # LUỒNG STREAMING TRỰC TIẾP CHO Ý ĐỊNH TRÒ CHUYỆN & TRA CỨU ĐA NGUỒN
         if intent == "tro_chuyen":
             core_rules = get_core_rules()
             local_facts = get_local_knowledge_summary()
@@ -1387,13 +2088,18 @@ async def handle_chat_stream(
             rag_msgs, citations, _ = _build_rag_context_messages(message, s.get("history", []))
             msgs.extend(rag_msgs)
 
-            # Đính kèm tệp nếu có
+            # Kích hoạt Agentic Multi-Step Tool-Calling (tối đa 3 vòng) nếu câu hỏi cần dữ liệu đa nguồn
+            tool_msgs, tool_citations, tools_used = await _run_agentic_tool_loop(message, s.get("history", []))
+            if tool_msgs:
+                msgs.extend(tool_msgs)
+            if tool_citations:
+                citations = list(citations or []) + tool_citations
+
             if new_atts:
                 att_text = "\n\n".join(f"=== TỆP: {a['name']} ===\n{a['text']}" for a in new_atts)[:MAX_CHAT_ATTACH_CHARS]
                 msgs.append({"role": "system", "content": f"Cán bộ đã đính kèm các tệp sau, dùng để trả lời nếu liên quan:\n\n{att_text}"})
             msgs.extend(s["history"][-10:])
 
-            # Cập nhật danh sách citations qua event meta nếu có
             unique_citations = []
             if citations:
                 seen_so_hieu = set()
@@ -1402,9 +2108,15 @@ async def handle_chat_stream(
                     if so and so not in seen_so_hieu:
                         seen_so_hieu.add(so)
                         unique_citations.append(c)
-                yield f"event: meta\ndata: {json.dumps({'session_id': session_id, 'rag_sources': unique_citations}, ensure_ascii=False)}\n\n"
 
-            # Bắt đầu stream từng token từ LLM
+            if unique_citations or tools_used:
+                meta_payload: Dict[str, Any] = {"session_id": session_id}
+                if unique_citations:
+                    meta_payload["rag_sources"] = unique_citations
+                if tools_used:
+                    meta_payload["tools_used"] = tools_used
+                yield f"event: meta\ndata: {json.dumps(meta_payload, ensure_ascii=False)}\n\n"
+
             chunks = []
             async for chunk in default_ai_client.stream_chat_async(msgs, temperature=0.3, max_tokens=2000):
                 chunks.append(chunk)
@@ -1421,8 +2133,9 @@ async def handle_chat_stream(
             res = _reply(
                 s,
                 full_reply,
-                rag_sources=unique_citations if citations else [],
+                rag_sources=unique_citations if unique_citations else [],
                 web_sources=web_sources if web_sources else [],
+                tools_used=tools_used,
             )
             _finalize_and_log(res)
             yield f"event: done\ndata: {json.dumps(res, ensure_ascii=False)}\n\n"
@@ -1446,11 +2159,11 @@ async def handle_chat_stream(
         advice = (
             "Đồng chí thử gửi lại lệnh hoặc chuyển sang mô hình Qwen 2.5 (3B) / DeepSeek-R1 để thử lại."
             if default_ai_client.is_local()
-            else "Đồng chí thử gửi lại lệnh. Nếu lỗi lặp lại, kiểm tra kết nối mạng hoặc số dư DeepSeek."
+            else "Đồng chí thử gửi lại lệnh. Nếu lỗi lặp lại, kiểm tra kết nối mạng hoặc khoá API."
         )
         err_msg = f"❌ Có lỗi khi xử lý: {ex}\n\n{advice}"
         res = _finalize_and_log(_reply(s, err_msg))
         if s["pending"]:
-            res["actions"] = _approval_actions(False)
+            res["actions"] = _approval_actions(False, wf=s["pending"].get("workflow", ""))
         yield f"event: token\ndata: {json.dumps({'chunk': err_msg}, ensure_ascii=False)}\n\n"
         yield f"event: done\ndata: {json.dumps(res, ensure_ascii=False)}\n\n"

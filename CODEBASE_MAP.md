@@ -237,8 +237,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 10:01:27*
-> *Quy mô: **60** tệp Python | **17,033** dòng mã | **54** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 20:11:12*
+> *Quy mô: **64** tệp Python | **24,584** dòng mã | **55** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -285,17 +285,18 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | **`GET`** | `/api/documents` | `list_recent_documents` | [`server/routers/chat.py`](server/routers/chat.py) | Liệt kê các văn bản dự thảo gần đây (non-blocking). |
 | **`GET`** | `/api/download` | `download_file` | [`server/routers/chat.py`](server/routers/chat.py) | Tải tệp văn bản dự thảo đã tạo, có chốt chặn bảo mật chống Path Traversal. |
 | **`GET`** | `/thematics` | `list_thematics_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Lấy danh mục các chuyên đề công tác. |
-| **`POST`** | `/thematics` | `create_thematic_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Cán bộ tự thêm chuyên đề mới vào CSDL. |
-| **`POST`** | `/clear` | `clear_rag_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Xoá sạch toàn bộ dữ liệu RAG trong CSDL để nạp lại từ đầu. |
-| **`POST`** | `/sync-outgoing-catalog` | `sync_outgoing_catalog_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Đồng bộ toàn bộ danh mục văn bản đi từ tệp Excel Master vào kho CSDL SQLite RAG. |
-| **`GET`** | `/stats` | `get_rag_stats_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Lấy số liệu thống kê tổng thể kho RAG. |
+| **`POST`** | `/thematics` | `create_thematic_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Thêm chuyên đề mới vào CSDL. Yêu cầu quyền Quản trị viên (Admin). |
+| **`POST`** | `/clear` | `clear_rag_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Xoá sạch toàn bộ dữ liệu RAG trong CSDL để nạp lại từ đầu. Yêu cầu quyền Admin. |
+| **`POST`** | `/sync-outgoing-catalog` | `sync_outgoing_catalog_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Đồng bộ toàn bộ danh mục văn bản đi từ tệp Excel Master vào kho CSDL SQLite RAG. Yêu cầu quyền Admin. |
+| **`GET`** | `/stats` | `get_rag_stats_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Lấy số liệu thống kê tổng thể kho RAG (bao gồm Multi-Vector và FTS5 song ngữ). |
+| **`GET`** | `/citation-graph/{so_hieu:path}` | `get_citation_graph_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Tra cứu Đồ thị Liên kết 1-hop 2 chiều (Căn cứ, Triển khai, BI_THAY_THE) theo số hiệu văn bản. |
 | **`GET`** | `/documents` | `list_rag_documents_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Liệt kê các văn bản đã được kiểm duyệt và nạp vào kho RAG với bộ lọc đa tiêu chí. |
 | **`GET`** | `/documents/{doc_id:path}` | `get_rag_document_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Lấy chi tiết 1 văn bản trong kho RAG kèm các đoạn trích chunks và liên kết. |
-| **`PUT`** | `/documents/{doc_id:path}` | `update_rag_document_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Cập nhật siêu dữ liệu văn bản đã nạp trong kho RAG. |
-| **`DELETE`** | `/documents/{doc_id:path}` | `delete_rag_document_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Xoá 1 văn bản khỏi kho RAG. |
+| **`PUT`** | `/documents/{doc_id:path}` | `update_rag_document_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Cập nhật siêu dữ liệu văn bản đã nạp trong kho RAG. Yêu cầu quyền Admin. |
+| **`DELETE`** | `/documents/{doc_id:path}` | `delete_rag_document_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Xoá 1 văn bản khỏi kho RAG. Yêu cầu quyền Admin. |
 | **`POST`** | `/preview` | `preview_rag_upload_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Bước 1: Tiếp nhận tệp tải lên, phân tích bóc tách và trả về bản xem trước |
 | **`POST`** | `/commit` | `commit_rag_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Bước 2: Sau khi cán bộ đã kiểm tra và chỉnh sửa xong thông tin, |
-| **`GET`** | `/api/search` | `search_documents_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Tìm kiếm nhanh toàn văn FTS5 BM25 trong kho văn bản. |
+| **`GET`** | `/api/search` | `search_documents_endpoint` | [`server/routers/knowledge.py`](server/routers/knowledge.py) | Tìm kiếm nhanh toàn văn FTS5 Song ngữ (Có dấu + Không dấu + Đồng nghĩa) trong kho văn bản. |
 | **`GET`** | `/zalo` | `zalo_webhook_get` | [`server/routers/zalo_webhook.py`](server/routers/zalo_webhook.py) | Endpoint xác thực webhook (Health check). |
 | **`POST`** | `/zalo` | `zalo_webhook_post` | [`server/routers/zalo_webhook.py`](server/routers/zalo_webhook.py) | Tiếp nhận Webhook từ Zalo Bot Platform. |
 
@@ -306,33 +307,35 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`server/__init__.py`](server/__init__.py) | 2 | 0 Funcs | Package server cho Hệ thống Chuyên viên ảo Văn phòng Đảng uỷ xã Công Hải. |
 | [`server/ai_connector.py`](server/ai_connector.py) | 1,076 | 1 Classes | server/ai_connector.py |
 | [`server/app.py`](server/app.py) | 115 | 3 Endpoints | server/app.py |
-| [`server/chat_engine.py`](server/chat_engine.py) | 1,456 | 25 Funcs | server/chat_engine.py |
+| [`server/chat_engine.py`](server/chat_engine.py) | 2,169 | 37 Funcs | server/chat_engine.py |
 | [`server/config.py`](server/config.py) | 212 | 0 Funcs | server/config.py |
 | [`server/logger.py`](server/logger.py) | 92 | 2 Funcs | server/logger.py |
-| [`server/plan_registry.py`](server/plan_registry.py) | 281 | 8 Funcs | server/plan_registry.py |
+| [`server/plan_registry.py`](server/plan_registry.py) | 634 | 15 Funcs | server/plan_registry.py |
 | [`server/prompts/__init__.py`](server/prompts/__init__.py) | 2 | 0 Funcs | Package chứa các bộ Prompt chuyên sâu tối ưu riêng cho DeepSeek API. |
-| [`server/prompts/chat_mode.py`](server/prompts/chat_mode.py) | 40 | 0 Funcs | server/prompts/chat_mode.py |
+| [`server/prompts/chat_mode.py`](server/prompts/chat_mode.py) | 48 | 0 Funcs | server/prompts/chat_mode.py |
 | [`server/prompts/intent_router.py`](server/prompts/intent_router.py) | 129 | 2 Funcs | server/prompts/intent_router.py |
-| [`server/prompts/system_base.py`](server/prompts/system_base.py) | 58 | 0 Funcs | server/prompts/system_base.py |
+| [`server/prompts/system_base.py`](server/prompts/system_base.py) | 63 | 0 Funcs | server/prompts/system_base.py |
 | [`server/prompts/wf1_tong_hop_bao_cao.py`](server/prompts/wf1_tong_hop_bao_cao.py) | 130 | 1 Funcs | server/prompts/wf1_tong_hop_bao_cao.py |
 | [`server/prompts/wf2_thong_bao_ket_luan.py`](server/prompts/wf2_thong_bao_ket_luan.py) | 94 | 1 Funcs | server/prompts/wf2_thong_bao_ket_luan.py |
 | [`server/prompts/wf3_giao_viec.py`](server/prompts/wf3_giao_viec.py) | 102 | 1 Funcs | server/prompts/wf3_giao_viec.py |
-| [`server/prompts/wf4_tham_dinh.py`](server/prompts/wf4_tham_dinh.py) | 159 | 1 Funcs | server/prompts/wf4_tham_dinh.py |
+| [`server/prompts/wf4_tham_dinh.py`](server/prompts/wf4_tham_dinh.py) | 232 | 2 Funcs | server/prompts/wf4_tham_dinh.py |
 | [`server/router.py`](server/router.py) | 118 | 1 Funcs | server/router.py |
 | [`server/routers/__init__.py`](server/routers/__init__.py) | 6 | 0 Funcs | server/routers |
 | [`server/routers/admin.py`](server/routers/admin.py) | 750 | 24 Endpoints, 8 Classes | server/routers/admin.py |
 | [`server/routers/auth.py`](server/routers/auth.py) | 250 | 4 Endpoints, 3 Classes | server/routers/auth.py |
 | [`server/routers/chat.py`](server/routers/chat.py) | 234 | 9 Endpoints, 2 Classes | server/routers/chat.py |
-| [`server/routers/knowledge.py`](server/routers/knowledge.py) | 218 | 12 Endpoints, 3 Classes | server/routers/knowledge.py |
+| [`server/routers/knowledge.py`](server/routers/knowledge.py) | 250 | 13 Endpoints, 3 Classes | server/routers/knowledge.py |
 | [`server/routers/zalo_webhook.py`](server/routers/zalo_webhook.py) | 400 | 2 Endpoints | server/routers/zalo_webhook.py |
 | [`server/services/__init__.py`](server/services/__init__.py) | 6 | 0 Funcs | server/services |
+| [`server/services/agent_tools.py`](server/services/agent_tools.py) | 667 | 12 Funcs | server/services/agent_tools.py |
 | [`server/services/backup_service.py`](server/services/backup_service.py) | 187 | 5 Funcs | server/services/backup_service.py |
-| [`server/services/db_service.py`](server/services/db_service.py) | 1,756 | 48 Funcs | server/services/db_service.py |
-| [`server/services/embedding_service.py`](server/services/embedding_service.py) | 141 | 5 Funcs | server/services/embedding_service.py |
+| [`server/services/db_service.py`](server/services/db_service.py) | 2,631 | 59 Funcs | server/services/db_service.py |
+| [`server/services/doc_linter.py`](server/services/doc_linter.py) | 828 | 12 Funcs | server/services/doc_linter.py |
+| [`server/services/embedding_service.py`](server/services/embedding_service.py) | 363 | 14 Funcs | server/services/embedding_service.py |
 | [`server/services/gdrive_service.py`](server/services/gdrive_service.py) | 210 | 4 Funcs | server/services/gdrive_service.py |
-| [`server/services/knowledge_loader.py`](server/services/knowledge_loader.py) | 150 | 4 Funcs | server/services/knowledge_loader.py |
-| [`server/services/query_analyzer.py`](server/services/query_analyzer.py) | 375 | 6 Funcs | server/services/query_analyzer.py |
-| [`server/services/rag_service.py`](server/services/rag_service.py) | 1,250 | 15 Funcs | server/services/rag_service.py |
+| [`server/services/knowledge_loader.py`](server/services/knowledge_loader.py) | 349 | 7 Funcs | server/services/knowledge_loader.py |
+| [`server/services/query_analyzer.py`](server/services/query_analyzer.py) | 566 | 10 Funcs | server/services/query_analyzer.py |
+| [`server/services/rag_service.py`](server/services/rag_service.py) | 2,082 | 27 Funcs | server/services/rag_service.py |
 | [`server/services/scheduler_service.py`](server/services/scheduler_service.py) | 311 | 10 Funcs | server/services/scheduler_service.py |
 | [`server/services/zalo_api.py`](server/services/zalo_api.py) | 155 | 6 Funcs | server/services/zalo_api.py |
 | [`server/services/zalo_bot_service.py`](server/services/zalo_bot_service.py) | 213 | 7 Funcs | server/services/zalo_bot_service.py |
@@ -342,26 +345,28 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`server/workflows/wf1_synthesizer.py`](server/workflows/wf1_synthesizer.py) | 54 | 2 Funcs | server/workflows/wf1_synthesizer.py |
 | [`server/workflows/wf2_conclusions.py`](server/workflows/wf2_conclusions.py) | 53 | 2 Funcs | server/workflows/wf2_conclusions.py |
 | [`server/workflows/wf3_dispatch.py`](server/workflows/wf3_dispatch.py) | 52 | 2 Funcs | server/workflows/wf3_dispatch.py |
-| [`server/workflows/wf4_appraisal.py`](server/workflows/wf4_appraisal.py) | 346 | 6 Funcs | server/workflows/wf4_appraisal.py |
+| [`server/workflows/wf4_appraisal.py`](server/workflows/wf4_appraisal.py) | 781 | 14 Funcs | server/workflows/wf4_appraisal.py |
 | [`scripts/__init__.py`](scripts/__init__.py) | 23 | 0 Funcs | Package scripts: Bộ công cụ tự động hóa văn thư và thẩm định văn bản Đảng |
 | [`scripts/backup_to_gdrive.py`](scripts/backup_to_gdrive.py) | 103 | 1 Funcs | scripts/backup_to_gdrive.py |
 | [`scripts/build_indicator_registry.py`](scripts/build_indicator_registry.py) | 325 | 1 Funcs | Tạo cơ sở dữ liệu các chỉ tiêu Nghị quyết Đại hội Đảng bộ xã Công Hải lần thứ I, nhiệm kỳ 2025 - 2030 |
 | [`scripts/build_plan_registry.py`](scripts/build_plan_registry.py) | 188 | 1 Funcs | Khởi tạo và biên soạn Sổ Kế hoạch - Chỉ đạo nghiệp vụ của Đảng uỷ xã Công Hải |
 | [`scripts/deploy_remote.py`](scripts/deploy_remote.py) | 184 | 3 Funcs | scripts/deploy_remote.py |
 | [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 320 | 1 Classes | scripts/dhtn_scan_new.py |
-| [`scripts/doc_reader.py`](scripts/doc_reader.py) | 567 | 10 Funcs | scripts/doc_reader.py |
+| [`scripts/doc_reader.py`](scripts/doc_reader.py) | 985 | 18 Funcs | scripts/doc_reader.py (v2) |
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,411 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
-| [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 308 | 5 Funcs | scripts/generate_project_context.py |
+| [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 341 | 5 Funcs | scripts/generate_project_context.py |
 | [`scripts/log_guinhan.py`](scripts/log_guinhan.py) | 15 | 0 Funcs | scripts/log_guinhan.py |
+| [`scripts/mcp_conghai_server.py`](scripts/mcp_conghai_server.py) | 347 | 5 Funcs | scripts/mcp_conghai_server.py |
 | [`scripts/pull_db_from_vps.py`](scripts/pull_db_from_vps.py) | 117 | 1 Funcs | scripts/pull_db_from_vps.py |
-| [`scripts/push_rag_to_vps.py`](scripts/push_rag_to_vps.py) | 452 | 9 Funcs | scripts/push_rag_to_vps.py |
+| [`scripts/push_rag_to_vps.py`](scripts/push_rag_to_vps.py) | 502 | 9 Funcs | scripts/push_rag_to_vps.py |
 | [`scripts/reindex_gemini_embeddings.py`](scripts/reindex_gemini_embeddings.py) | 77 | 1 Funcs | scripts/reindex_gemini_embeddings.py |
+| [`scripts/reindex_multivector.py`](scripts/reindex_multivector.py) | 340 | 4 Funcs | scripts/reindex_multivector.py |
 | [`scripts/run_zalo_bot.py`](scripts/run_zalo_bot.py) | 93 | 1 Funcs | scripts/run_zalo_bot.py |
 | [`scripts/seed_database.py`](scripts/seed_database.py) | 175 | 3 Funcs | scripts/seed_database.py |
-| [`scripts/test_doc_reader.py`](scripts/test_doc_reader.py) | 118 | 1 Classes | scripts/test_doc_reader.py |
-| [`scripts/test_rag_20_personas.py`](scripts/test_rag_20_personas.py) | 288 | 2 Funcs | scripts/test_rag_20_personas.py |
-| [`scripts/test_system_integration.py`](scripts/test_system_integration.py) | 183 | 1 Classes | scripts/test_system_integration.py |
+| [`scripts/test_doc_reader.py`](scripts/test_doc_reader.py) | 605 | 3 Classes | scripts/test_doc_reader.py |
+| [`scripts/test_rag_20_personas.py`](scripts/test_rag_20_personas.py) | 713 | 5 Funcs | scripts/test_rag_20_personas.py |
+| [`scripts/test_system_integration.py`](scripts/test_system_integration.py) | 201 | 1 Classes | scripts/test_system_integration.py |
 | [`scripts/test_workflow.py`](scripts/test_workflow.py) | 469 | 7 Funcs | scripts/test_workflow.py |
 
 <!-- AUTO_GENERATED_SYMBOLS_END -->

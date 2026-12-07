@@ -8,9 +8,11 @@ dành cho Hệ thống Chuyên viên Ảo Văn phòng Đảng uỷ xã Công H�
 
 Mục đích:
 1. Tổng hợp 100% tri thức dự án (thể chế chính trị, mô hình 2 cấp không còn cấp huyện,
-   chính tả Đảng, thể thức HD 05-HD/VPTW, kiến trúc AI Dual-Engine, Streaming SSE,
-   Google Search Grounding, SQLite WAL schema, 4 Workflows, hệ thống Skills, VPS Production,
-   và sao lưu Google Drive tự động) vào duy nhất một tệp `PROJECT_CONTEXT.md`.
+   22 chi bộ + 01 Đảng bộ Quân sự trực thuộc, chính tả Đảng, thể thức HD 05-HD/VPTW,
+   kiến trúc AI Dual-Engine + Agentic Tool-Calling, Streaming SSE, Google Search Grounding,
+   Multi-Vector Parent Retrieval RAG 3.072 chiều + taskType, SQLite WAL schema, 4 Workflows,
+   hệ thống Skills Đảng & công cụ kỹ thuật tách biệt, VPS Production và sao lưu Google Drive)
+   vào duy nhất một tệp `PROJECT_CONTEXT.md`.
 2. Cho phép AI Agent khôi phục toàn bộ ngữ cảnh ngay lập tức trong phiên chat mới
    (Zero-Loss Context Restoration) mà không bị phân mảnh hay quên kiến thức.
 3. Đồng bộ song song với `CODEBASE_MAP.md` theo nguyên tắc quản trị dự án bắt buộc.
@@ -33,6 +35,9 @@ if hasattr(sys.stdout, 'reconfigure'):
 BASE_DIR = Path(__file__).resolve().parent.parent
 TARGET_FILE = BASE_DIR / "PROJECT_CONTEXT.md"
 
+# Danh sách skill kỹ thuật (không phải kỹ năng nghiệp vụ Đảng) để tách riêng khỏi bảng chính
+TECH_TOOL_SKILLS = {"agent-browser"}
+
 
 def get_codebase_stats() -> Dict[str, Any]:
     """Quét nhanh thống kê mã nguồn server và scripts."""
@@ -52,7 +57,7 @@ def get_codebase_stats() -> Dict[str, Any]:
                 total_lines += lines
                 rel_path = str(p.relative_to(BASE_DIR)).replace("\\", "/")
                 files_list.append((rel_path, lines))
-                
+
                 # Đếm nhanh decorator router
                 content = p.read_text(encoding="utf-8", errors="ignore")
                 endpoints_count += len([l for l in content.splitlines() if "@router." in l or "@app." in l])
@@ -103,7 +108,8 @@ def get_skills_list() -> List[Dict[str, str]]:
                 skills.append({
                     "name": skill_folder.name,
                     "desc": desc,
-                    "path": f".agents/skills/{skill_folder.name}/SKILL.md"
+                    "path": f".agents/skills/{skill_folder.name}/SKILL.md",
+                    "is_tech": skill_folder.name in TECH_TOOL_SKILLS,
                 })
     return skills
 
@@ -111,11 +117,29 @@ def get_skills_list() -> List[Dict[str, str]]:
 def generate_project_context_markdown(stats: Dict[str, Any], skills: List[Dict[str, str]]) -> str:
     """Tạo nội dung tài liệu ngữ cảnh dự án toàn diện PROJECT_CONTEXT.md."""
     now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-    
-    skills_table_rows = []
-    for s in skills:
-        skills_table_rows.append(f"| **`{s['name']}`** | {s['desc']} | [`{s['path']}`]({s['path']}) |")
-    skills_table = "\n".join(skills_table_rows)
+
+    party_skills = [s for s in skills if not s.get("is_tech")]
+    tech_skills = [s for s in skills if s.get("is_tech")]
+
+    party_rows = [
+        f"| **`{s['name']}`** | {s['desc']} | [`{s['path']}`]({s['path']}) |"
+        for s in party_skills
+    ]
+    party_skills_table = "\n".join(party_rows)
+
+    tech_section = ""
+    if tech_skills:
+        tech_rows = [
+            f"| **`{s['name']}`** | {s['desc']} | [`{s['path']}`]({s['path']}) |"
+            for s in tech_skills
+        ]
+        tech_section = (
+            f"\n### 4.3. Công cụ Kỹ thuật Hỗ trợ Tác nghiệp ({len(tech_skills)} công cụ)\n"
+            f"| Tên công cụ | Mô tả | Đường dẫn |\n"
+            f"| :--- | :--- | :--- |\n"
+            + "\n".join(tech_rows)
+            + "\n"
+        )
 
     content = f"""# TÀI LIỆU BỐI CẢNH DỰ ÁN TOÀN DIỆN (PROJECT MASTER CONTEXT DOSSIER)
 ## HỆ THỐNG CHUYÊN VIÊN ẢO VĂN PHÒNG ĐẢNG UỶ XÃ CÔNG HẢI, TỈNH KHÁNH HOÀ
@@ -138,28 +162,29 @@ def generate_project_context_markdown(stats: Dict[str, Any], skills: List[Dict[s
   - **Chính quyền địa phương 02 cấp:** Cấp tỉnh (tỉnh Khánh Hoà) → Cấp xã (xã Công Hải).
   - **Chính quyền 03 cấp:** Trung ương → Tỉnh → Xã (chữ "địa phương" chỉ dùng cho mô hình 2 cấp Tỉnh - Xã). Đảng bộ xã Công Hải là Đảng bộ cơ sở.
   - **HOÀN TOÀN KHÔNG CÒN CẤP HUYỆN:** Mọi thẩm quyền, báo cáo, liên hệ trực tiếp giữa Xã và Tỉnh uỷ Khánh Hoà / UBND tỉnh Khánh Hoà.
-  - **Quy tắc thẩm định khi phát hiện còn cấp huyện:** Chỉ ghi ngắn gọn là **"không còn cấp huyện nữa"**, tuyệt đối không giải thích dài dòng vì cán bộ đã nắm rõ; việc xuất hiện chỉ là sai sót đánh máy (trừ văn bản lịch sử cũ).
+  - **Không giải trình thừa về sáp nhập xã hay bỏ cấp huyện:** Cán bộ đã nắm rất rõ; khi thẩm định thấy còn sót cấp huyện chỉ ghi ngắn gọn **"không còn cấp huyện nữa"** (việc xuất hiện chỉ là sai sót đánh máy, trừ bối cảnh lịch sử cũ).
 
 ### 1.2. Chuẩn Chính tả Khối Đảng & Thể thức Văn bản
-- **Quy tắc đặt dấu tiếng Việt:** BẮT BUỘC đặt dấu kiểu mới: **`oà`**, **`uỷ`**, **`uý`** (ví dụ: *Đảng uỷ*, *Ban Thường vụ Tỉnh uỷ*, *kết quả*, *quyền uý*). Tuyệt đối không dùng `òa`, `ủy`, `úy`.
+- **Quy tắc đặt dấu tiếng Việt:** BẮT BUỘC đặt dấu kiểu mới: **`oà`**, **`uỷ`**, **`uý`** (đặt dấu thanh ở chữ cái thứ hai của vần, ví dụ: *Đảng uỷ*, *Ban Thường vụ Tỉnh uỷ*, *Khánh Hoà*, *quyền uý*; không dùng kiểu đặt dấu cũ trên chữ `o`/`u`).
 - **Định dạng ngày tháng trong nội dung:** Dạng số `dd/mm/yyyy` (ví dụ: `24/11/2026`). Tuyệt đối không viết rườm rà "ngày... tháng... năm...".
+- **Trích yếu Công văn không ghi `V/v` (thói quen thực hiện ngầm):** Tự động áp dụng khi soạn `-CV/ĐU`, không giải trình hay thuyết minh trong văn bản.
 - **Chuẩn thể thức Hướng dẫn số 05-HD/VPTW ngày 12/01/2026:**
   - **Lề trang (Khổ A4 đứng):** Trái 30mm, Phải 15mm, Trên 20mm, Dưới 20mm.
   - **Spacing & Giãn dòng:** Toàn bộ thân bài (đoạn văn, đề mục, gạch đầu dòng, dấu cộng): `Before 6pt`, `After 6pt`, `Line spacing Exactly 18pt`, Font Times New Roman 14pt.
   - **Thụt đầu dòng:** Toàn bộ các đoạn, đề mục (I, II), tiểu mục (1, 2), điểm (a, b), gạch đầu dòng (`- `), dấu cộng (`+ `) **ĐỀU THỤT ĐẦU DÒNG ĐÚNG 1CM (10MM)**.
   - **Khung Header:** Bảng 1 hàng 2 cột ẩn viền. Cỡ chữ 14 cho tất cả các thành phần (chỉ trừ trích yếu công văn cột 1 là cỡ 12 in nghiêng).
   - **Đường kẻ dưới "ĐẢNG CỘNG SẢN VIỆT NAM":** Chiều dài đúng 192pt, nét liền đen dày 0.75pt.
-  - **Khối Kính gửi:** Bảng 1 hàng 2 cột ẩn viền (Cột 1 chữ "*Kính gửi:*" in nghiêng canh phải; Cột 2 danh sách cơ quan canh trái). **CHỈ ÁP DỤNG CHO TỜ TRÌNH (-TTr) VÀ CÔNG VĂN (-CV)**; **TUYỆT ĐỐI KHÔNG ĐƯA VÀO BÁO CÁO (-BC)**.
+  - **Khối Kính gửi:** Bảng 1 hàng 2 cột ẩn viền (Cột 1 chữ "*Kính gửi:*" in nghiêng canh phải; Cột 2 danh sách cơ quan canh trái). **CHỈ ÁP DỤNG CHO TỜ TRÌNH (-TTr), CÔNG VĂN (-CV) VÀ GIẤY MỜI (-GM)**; **TUYỆT ĐỐI KHÔNG ĐƯA VÀO BÁO CÁO (-BC)** và các văn bản quy phạm/chỉ đạo khác.
   - **Khung Chữ ký:** Dòng 1 thẩm quyền in hoa đậm (`T/M BAN THƯỜNG VỤ`, `T/M ĐẢNG UỶ`...); Dòng 2 chức vụ in hoa thường (`BÍ THƯ`, `PHÓ BÍ THƯ`...); cách 5 dòng (14pt) đến Họ tên (chữ thường in đậm). Không ghi "VĂN PHÒNG ĐẢNG UỶ" phía trên chức danh.
   - **In đậm chỉ mục:** In đậm cả số và tiêu đề chỉ mục trước dấu `:` (ví dụ: `**1. Thể thức văn bản:**`). Nội dung sau dấu hai chấm là chữ thường không in đậm. Gạch đầu dòng (`- `) và cộng (`+ `) tuyệt đối không in đậm.
 
-### 1.3. Chỉ tiêu Kinh tế - Xã hội Then chốt Xã Công Hải
-*(Theo Nghị quyết Đại hội Đảng bộ xã lần thứ I & [tong_quan_xa_cong_hai.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/references/tong_quan_xa_cong_hai.md))*
+### 1.3. Chỉ tiêu Kinh tế - Xã hội & Tổ chức Đảng Xã Công Hải
+*(Theo Nghị quyết Đại hội Đảng bộ xã lần thứ I, Đề án `06-ĐA/ĐU`, `07-ĐA/ĐU` & [tong_quan_xa_cong_hai.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/references/tong_quan_xa_cong_hai.md))*
 - Tốc độ tăng trưởng kinh tế bình quân: **11 - 12%/năm**.
 - Thu ngân sách nhà nước trên địa bàn: tăng bình quân **12%/năm**.
 - Đến năm 2030: **Hoàn toàn không còn hộ nghèo** trên địa bàn toàn xã.
 - Mục tiêu xây dựng nông thôn mới: Đạt chuẩn **Xã Nông thôn mới nâng cao**.
-- Cơ cấu tổ chức: Biên chế hành chính - Đảng gồm **72 cán bộ**, 08 thôn, 21 chi bộ trực thuộc.
+- Cơ cấu tổ chức hiện hành: Biên chế hành chính - Đảng gồm **72 cán bộ**, **08 thôn**, **03 trường công lập**, **22 chi bộ và 01 Đảng bộ Quân sự trực thuộc (gọi chung là các chi, đảng bộ trực thuộc Đảng uỷ)**, **382 đảng viên**.
 
 ### 1.4. Bộ 4 Nguyên tắc An toàn Tuyệt đối
 1. **Tuyệt đối KHÔNG đụng đến Mật khẩu:** Không đọc, không lưu, không hỏi mật khẩu.
@@ -169,10 +194,10 @@ def generate_project_context_markdown(stats: Dict[str, Any], skills: List[Dict[s
 
 ---
 
-## 🤖 PHẦN 2: KIẾN TRÚC TRÍ TUỆ NHÂN TẠO & HYBRID RAG
+## 🤖 PHẦN 2: KIẾN TRÚC TRÍ TUỆ NHÂN TẠO & MULTI-VECTOR PARENT RETRIEVAL RAG
 
-### 2.1. Động cơ Đa tầng (Dual-Engine AI Failover)
-- **Động cơ Chính (Primary Cloud LLM):** Google Gemini (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-1.5-pro`). Hỗ trợ cửa sổ ngữ cảnh 1M tokens, tốc độ phản hồi cực nhanh, miễn phí 500 request/ngày.
+### 2.1. Động cơ Đa tầng (Dual-Engine AI Failover) & Agentic Tool-Calling
+- **Động cơ Chính (Primary Cloud LLM):** Google Gemini (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-1.5-pro`). Hỗ trợ cửa sổ ngữ cảnh 1M tokens, **Agentic Tool-Calling** (tự chủ động tra cứu RAG, sổ nhiệm vụ, tri thức địa phương động trọn vẹn từ `tong_quan_xa_cong_hai.md`) và **MCP Server** (`scripts/mcp_conghai_server.py`).
 - **Động cơ Dự phòng (Failover Cloud LLM):** DeepSeek Chat (`deepseek-chat`) và DeepSeek Reasoner (`deepseek-reasoner`) qua OpenAI-compatible API. Tự động kích hoạt khi Gemini gặp lỗi 429 hoặc quá tải.
 - **Động cơ Cục bộ (Offline Fallback LLM):** Ollama (`qwen2.5:7b`) chạy qua localhost:11434 trong tình huống mất kết nối mạng Internet.
 
@@ -186,14 +211,14 @@ def generate_project_context_markdown(stats: Dict[str, Any], skills: List[Dict[s
 - **Ứng dụng:** Tự động tra cứu sự kiện thời sự, thông tin nhân sự lãnh đạo tỉnh mới nhất, văn bản pháp quy mới ban hành khi kho RAG nội bộ chưa kịp cập nhật.
 - **Trình bày tinh gọn:** Không hiển thị danh sách link dài chiếm màn hình; chỉ gắn huy hiệu `🌐 Nguồn Internet` gọn gàng ở thanh công cụ tin nhắn kèm tooltip hiển thị nguồn.
 
-### 2.4. True Hybrid RAG (BM25 + Gemini Vector + RRF)
-- **Lớp Lexical:** Thuật toán BM25 Okapi phân tích từ khoá, số hiệu văn bản chính xác (`-/.`), không bị nhầm lẫn dấu.
-- **Lớp Semantic:** Gemini Embedding (`gemini-embedding-001` / `text-embedding-004`) biến đổi vector BLOB lưu trong SQLite.
-- **Dung hợp Điểm số:** Reciprocal Rank Fusion (RRF, tham số $k=60$) kết hợp trọng số thẩm quyền văn bản để xếp hạng đoạn trích chính xác nhất.
-- **Quy chuẩn bóc tách RAG (`boc-tach-van-ban-rag`):**
+### 2.4. Multi-Vector Parent Retrieval Hybrid RAG (FTS5/BM25 + 3.072-dim Vector + RRF)
+- **Parent Document Chunk (`van_ban_chunks`):** Giữ nguyên quy chuẩn **1 văn bản = 1 chunk toàn văn đọc** ($\\le 20$ trang = 1 chunk; $> 20$ trang = đúng 2 chunk tự nhiên) giúp AI luôn đọc đầy đủ ngữ cảnh văn kiện mà không bị đứt đoạn.
+- **Child Multi-Vectors (`van_ban_vectors`):** Cắt mỗi Parent Chunk thành các cửa sổ trượt chồng lấn phủ kín **100% độ dài văn bản** (kể cả phụ lục, bỏ hoàn toàn cắt cụt 5.000 ký tự), sinh vector **Gemini Embedding 3.072 chiều** (`gemini-embedding-001`) với **`taskType="RETRIEVAL_DOCUMENT"`** (truy vấn dùng `taskType="RETRIEVAL_QUERY"`), tăng tốc tìm kiếm bằng bộ nhớ đệm **NumPy** (`float32`).
+- **Lớp Lexical (BM25 + FTS5 không dấu):** Bảng ảo `van_ban_fts` hỗ trợ tra cứu tiếng Việt có dấu và không dấu chuẩn xác số hiệu văn bản (`-/.`) và phân tích thể loại chuẩn (`query_analyzer.py`).
+- **Dung hợp Điểm số:** Reciprocal Rank Fusion (RRF, tham số $k=60$) kết hợp trọng số thẩm quyền văn bản để kéo đúng Parent Chunk lên cho LLM đọc.
+- **Đồng bộ & Bảo mật nạp RAG (`boc-tach-van-ban-rag`):**
   - Lưu 100% văn bản dạng `.md` trong `references/Văn bản Đảng uỷ Ban hành 25-30/`.
-  - Chỉ nạp RAG các văn bản cốt lõi (`CORE_DIRECTIVE`, `THEMATIC_CASE`).
-  - Phân đoạn: $\\le 20$ trang = đúng 1 chunk; $> 20$ trang = đúng 2 chunk tự nhiên.
+  - Chỉ nạp RAG các văn bản cốt lõi (`CORE_DIRECTIVE`, `THEMATIC_CASE`), đồng nhất 100% giữa Web UI và Batch; bảo vệ quyền Admin cho các endpoint ghi/xoá/commit RAG.
 
 ---
 
@@ -202,31 +227,34 @@ def generate_project_context_markdown(stats: Dict[str, Any], skills: List[Dict[s
 Hệ thống sử dụng cơ sở dữ liệu SQLite tối ưu chế độ WAL (`PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;`) lưu tại `data/chuyen_vien_ao.db` gồm các bảng cốt lõi:
 
 1. **`danh_ba_can_bo`:** Quản lý 72 cán bộ xã, chức vụ, đơn vị, phân quyền (`admin`, `can_bo`), Zalo ID và số điện thoại.
-2. **`so_nhiem_vu`:** Quản lý công việc theo nguyên tắc 5 Rõ (Rõ người, việc, tiến độ, kết quả, trách nhiệm), deadline, trạng thái tiến độ.
+2. **`so_nhiem_vu`:** Quản lý công việc theo nguyên tắc 5 Rõ (Rõ người, việc, tiến độ, kết quả, trách nhiệm), deadline, trạng thái tiến độ (đồng bộ tự động từ WF2).
 3. **`lich_su_nhac_nho`:** Nhật ký nhắc việc tự động qua Zalo Bot, chống spam lặp lại.
-4. **`so_van_ban`:** Kho văn bản hành chính lưu trữ file_hash, số hiệu, trích yếu, cấp ban hành, vòng đời và hiệu lực.
+4. **`so_van_ban`:** Kho văn bản hành chính lưu trữ `file_hash`, số hiệu, trích yếu, cấp ban hành, vòng đời và hiệu lực.
 5. **`van_ban_lien_ket`:** Đồ thị quan hệ căn cứ, thay thế, sửa đổi, huỷ bỏ giữa các văn bản.
-6. **`van_ban_chunks`:** Các đoạn văn bản bóc tách kèm vector embedding BLOB và metadata phục vụ RAG.
-7. **`van_ban_fts`:** Bảng ảo FTS5 hỗ trợ tìm kiếm full-text tiếng Việt không dấu và có dấu qua tokenizer `unicode61`.
-8. **`danh_muc_chuyen_de`:** 08 chuyên đề quản lý trọng tâm của cấp uỷ xã Công Hải.
-9. **`xac_thuc_otp`:** Lưu trữ mã OTP đăng nhập 2FA qua số điện thoại Zalo.
-10. **`phien_dang_nhap`:** Quản lý Session Tokens đăng nhập bền vững của cán bộ.
-11. **`phien_hoi_thoai_state`:** Quản lý trạng thái đính kèm tệp và hội thoại đa luồng.
-12. **`nhat_ky_hoi_thoai`:** Lưu trữ lịch sử hỏi đáp đa kênh (Web ChatCHS, Zalo Bot) phục vụ đánh giá và cải tiến.
+6. **`van_ban_chunks`:** Parent Chunks toàn văn sạch ($\\le 20$ trang = 1 chunk; $> 20$ trang = 2 chunk) kèm `context_header` phục vụ LLM đọc liền mạch.
+7. **`van_ban_vectors`:** Bảng Child Multi-Vectors lưu vector embedding **3.072 chiều** (`taskType=RETRIEVAL_DOCUMENT`) phủ kín 100% độ dài từng Parent Chunk, liên kết `chunk_id` và cache vào NumPy.
+8. **`van_ban_fts`:** Bảng ảo FTS5 hỗ trợ tìm kiếm full-text tiếng Việt có dấu và không dấu qua tokenizer `unicode61`.
+9. **`danh_muc_chuyen_de`:** Chuyên đề quản lý trọng tâm của cấp uỷ xã Công Hải.
+10. **`xac_thuc_otp`:** Lưu trữ mã OTP đăng nhập 2FA qua số điện thoại Zalo.
+11. **`phien_dang_nhap`:** Quản lý Session Tokens đăng nhập bền vững của cán bộ.
+12. **`phien_hoi_thoai_state`:** Quản lý trạng thái đính kèm tệp và hội thoại đa luồng.
+13. **`nhat_ky_hoi_thoai`:** Lưu trữ lịch sử hỏi đáp đa kênh (Web Chat, Zalo Bot) phục vụ đánh giá và cải tiến.
 
 ---
 
 ## ⚡ PHẦN 4: 4 QUY TRÌNH CHUYÊN BIỆT & HỆ THỐNG SKILLS
 
 ### 4.1. Bốn Quy trình Chuyên biệt Tự động hoá
-- **WF1: Tổng hợp Báo cáo Tuần Văn phòng Đảng uỷ (`server/workflows/wf1_synthesizer.py`):** Tiếp nhận báo cáo cơ sở từ các chi bộ/ngành → Phân tích và phát hiện điểm bất thường → Trình cán bộ duyệt → Xuất file Word `-BC/VPĐU`.
-- **WF2: Thông báo Kết luận Họp Thường trực Đảng uỷ (`server/workflows/wf2_conclusions.py`):** Tiếp nhận biên bản họp → Bóc tách nhiệm vụ 5 Rõ → Cán bộ kiểm duyệt → Xuất file Word `-TB/ĐU`.
-- **WF3: Phân luồng & Giao việc Văn bản Tỉnh uỷ (`server/workflows/wf3_dispatch.py`):** Tiếp nhận văn bản chỉ đạo của Tỉnh uỷ / UBND tỉnh → Bóc tách nhiệm vụ và điều phối tới 5 khối cơ quan cấp xã → Xuất file Word `-CV/ĐU`.
-- **WF4: Thẩm định 2 Tầng & Xuất hồ sơ Ban Thường vụ (`server/workflows/wf4_appraisal.py`):** Thẩm định thể thức (Tầng 1) và Thẩm định nội dung/chỉ tiêu Đại hội Đảng bộ (Tầng 2) → Xuất Báo cáo thẩm định + Dự thảo chuẩn hoá + Công văn xin ý kiến BTV.
+- **WF1: Tổng hợp Báo cáo Tuần Văn phòng Đảng uỷ (`server/workflows/wf1_synthesizer.py`):** Tiếp nhận báo cáo cơ sở từ các chi, đảng bộ trực thuộc/ngành → Phân tích và phát hiện điểm bất thường → Trình cán bộ duyệt → Xuất file Word `-BC/VPĐU`.
+- **WF2: Thông báo Kết luận Họp Thường trực Đảng uỷ (`server/workflows/wf2_conclusions.py`):** Tiếp nhận biên bản họp → Bóc tách nhiệm vụ 5 Rõ → Đồng bộ trực tiếp `tasks_5_ro` vào bảng `so_nhiem_vu` → Cán bộ kiểm duyệt → Xuất file Word `-TB/ĐU`.
+- **WF3: Phân luồng & Giao việc Văn bản Tỉnh uỷ (`server/workflows/wf3_dispatch.py`):** Tiếp nhận văn bản chỉ đạo của Tỉnh uỷ / UBND tỉnh → Bóc tách nhiệm vụ và điều phối tới các khối cơ quan cấp xã → Xuất file Word `-CV/ĐU`.
+- **WF4: Thẩm định Văn bản & Chuẩn hoá Dự thảo (`server/workflows/wf4_appraisal.py`):** Tích hợp `doc_reader` v2 & `doc_linter` kiểm tra thể thức HD `05-HD/VPTW` + đối soát nội dung/chỉ tiêu Đại hội Đảng bộ xã → **Mặc định không xuất Báo cáo thẩm định (`include_bc_tham_dinh=False`, hỏi cán bộ trước)**, bỏ hoàn toàn mẫu Phiếu xin ý kiến BTV, xuất tên file tiếng Việt rút gọn chuẩn `AGENTS.md`.
 
-### 4.2. Danh mục 15 Kỹ năng Nghiệp vụ Đảng (.agents/skills/)
-{skills_table}
-
+### 4.2. Danh mục {len(party_skills)} Kỹ năng Nghiệp vụ Đảng (.agents/skills/)
+| Tên kỹ năng | Mô tả nghiệp vụ | Đường dẫn |
+| :--- | :--- | :--- |
+{party_skills_table}
+{tech_section}
 ---
 
 ## 🚀 PHẦN 5: MÔI TRƯỜNG TRIỂN KHAI VPS & SAO LƯU GOOGLE DRIVE
@@ -252,7 +280,7 @@ Hệ thống sử dụng cơ sở dữ liệu SQLite tối ưu chế độ WAL (
 - **Tổng số tệp mã nguồn Python:** **{stats['total_files']}** tệp
 - **Tổng số dòng mã nguồn:** **{stats['total_lines']:,}** dòng
 - **Số lượng API Endpoints (FastAPI Routes):** **{stats['endpoints_count']}** endpoints
-- **Các thư viện hạt nhân:** FastAPI, Uvicorn, Python-docx, SQLite3, Google-genai, OpenAI SDK, Schedule, Requests, PyCryptodome.
+- **Các thư viện hạt nhân:** FastAPI, Uvicorn, Python-docx, SQLite3, NumPy, Google-genai, OpenAI SDK, Schedule, Requests, PyCryptodome.
 
 ---
 
@@ -278,11 +306,16 @@ def update_project_context(check_only: bool = False) -> bool:
     print("[*] Đang thu thập thông tin dự án, cấu hình và mã nguồn...")
     stats = get_codebase_stats()
     skills = get_skills_list()
-    
-    print(f"[✓] Đã phân tích: {stats['total_files']} files | {stats['total_lines']:,} dòng code | {len(skills)} skills")
-    
+    party_count = len([s for s in skills if not s.get("is_tech")])
+    tech_count = len([s for s in skills if s.get("is_tech")])
+
+    print(
+        f"[✓] Đã phân tích: {stats['total_files']} files | {stats['total_lines']:,} dòng code | "
+        f"{party_count} skills Đảng + {tech_count} công cụ kỹ thuật"
+    )
+
     markdown = generate_project_context_markdown(stats, skills)
-    
+
     if check_only:
         print(f"[✓] Kiểm tra hợp lệ. Dung lượng dự kiến: {len(markdown)} ký tự.")
         return True

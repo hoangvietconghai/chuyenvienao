@@ -3,20 +3,26 @@
 server/routers/knowledge.py
 ===========================
 Router quản trị kho tri thức RAG có kiểm soát (Human-in-the-Loop RAG Ingestion).
-Hỗ trợ: xem trước (preview), đối soát, nạp chính thức (commit), thống kê, xoá, và tìm kiếm FTS5.
+Hỗ trợ: xem trước (preview), đối soát, nạp chính thức (commit), thống kê, xoá, đồ thị liên kết và tìm kiếm FTS5.
+
+Bảo mật API:
+- Các thao tác ghi/xoá/đồng bộ nguy hiểm (`POST /api/rag/clear`, `DELETE /api/rag/documents/{doc_id}`,
+  `PUT /api/rag/documents/{doc_id}`, `POST /api/rag/commit`, `POST /api/rag/sync-outgoing-catalog`)
+  BẮT BUỘC xác thực quyền Quản trị viên (`Depends(require_admin)`).
+- Các endpoint GET tra cứu/đọc hoạt động bình thường phục vụ toàn thể cán bộ.
 """
 
 import os
 import shutil
-from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from server.config import VAN_BAN_DEN_DIR
 from server.logger import get_logger
+from server.routers.admin import require_admin
 from server.services import db_service, rag_service
 
 logger = get_logger("router_knowledge")
@@ -42,6 +48,7 @@ class RagCommitRequest(BaseModel):
     nhom_vong_doi: str
     ma_chuyen_de: Optional[str] = "VAN_PHONG_THI_DUA"
     trich_yeu: str
+    nguoi_ky: Optional[str] = ""
     thay_the_so_hieu: Optional[str] = ""
     full_text: Optional[str] = ""
     citations: Optional[List[Dict[str, Any]]] = None
@@ -70,8 +77,11 @@ async def list_thematics_endpoint():
 
 
 @router.post("/thematics")
-async def create_thematic_endpoint(req: ThematicCreateRequest):
-    """Cán bộ tự thêm chuyên đề mới vào CSDL."""
+async def create_thematic_endpoint(
+    req: ThematicCreateRequest,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Thêm chuyên đề mới vào CSDL. Yêu cầu quyền Quản trị viên (Admin)."""
     if not req.ten_chuyen_de.strip():
         raise HTTPException(status_code=400, detail="Tên chuyên đề không được để trống.")
 
@@ -86,14 +96,16 @@ async def create_thematic_endpoint(req: ThematicCreateRequest):
 
 
 @router.post("/clear")
-async def clear_rag_endpoint():
-    """Xoá sạch toàn bộ dữ liệu RAG trong CSDL để nạp lại từ đầu."""
+async def clear_rag_endpoint(admin: Dict[str, Any] = Depends(require_admin)):
+    """Xoá sạch toàn bộ dữ liệu RAG trong CSDL để nạp lại từ đầu. Yêu cầu quyền Admin."""
+    logger.warning(f"Admin {admin.get('ho_ten')} ({admin.get('can_bo_id')}) kích hoạt POST /api/rag/clear")
     return await run_in_threadpool(rag_service.clear_rag_data)
 
 
 @router.post("/sync-outgoing-catalog")
-async def sync_outgoing_catalog_endpoint():
-    """Đồng bộ toàn bộ danh mục văn bản đi từ tệp Excel Master vào kho CSDL SQLite RAG."""
+async def sync_outgoing_catalog_endpoint(admin: Dict[str, Any] = Depends(require_admin)):
+    """Đồng bộ toàn bộ danh mục văn bản đi từ tệp Excel Master vào kho CSDL SQLite RAG. Yêu cầu quyền Admin."""
+    logger.info(f"Admin {admin.get('ho_ten')} kích hoạt POST /api/rag/sync-outgoing-catalog")
     res = await run_in_threadpool(rag_service.sync_outgoing_catalog_to_rag)
     if not res.get("success"):
         raise HTTPException(status_code=500, detail=res.get("message"))
@@ -102,8 +114,15 @@ async def sync_outgoing_catalog_endpoint():
 
 @router.get("/stats")
 async def get_rag_stats_endpoint():
-    """Lấy số liệu thống kê tổng thể kho RAG."""
+    """Lấy số liệu thống kê tổng thể kho RAG (bao gồm Multi-Vector và FTS5 song ngữ)."""
     return await run_in_threadpool(rag_service.get_rag_stats)
+
+
+@router.get("/citation-graph/{so_hieu:path}")
+async def get_citation_graph_endpoint(so_hieu: str):
+    """Tra cứu Đồ thị Liên kết 1-hop 2 chiều (Căn cứ, Triển khai, BI_THAY_THE) theo số hiệu văn bản."""
+    graph = await run_in_threadpool(db_service.lookup_citation_graph, so_hieu)
+    return {"success": True, "graph": graph}
 
 
 @router.get("/documents")
@@ -138,8 +157,12 @@ async def get_rag_document_endpoint(doc_id: str):
 
 
 @router.put("/documents/{doc_id:path}")
-async def update_rag_document_endpoint(doc_id: str, req: RagUpdateRequest):
-    """Cập nhật siêu dữ liệu văn bản đã nạp trong kho RAG."""
+async def update_rag_document_endpoint(
+    doc_id: str,
+    req: RagUpdateRequest,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Cập nhật siêu dữ liệu văn bản đã nạp trong kho RAG. Yêu cầu quyền Admin."""
     updates = {k: v for k, v in req.dict().items() if v is not None}
     ok, msg, updated = await run_in_threadpool(rag_service.update_document_metadata, doc_id, updates)
     if not ok:
@@ -148,8 +171,12 @@ async def update_rag_document_endpoint(doc_id: str, req: RagUpdateRequest):
 
 
 @router.delete("/documents/{doc_id:path}")
-async def delete_rag_document_endpoint(doc_id: str):
-    """Xoá 1 văn bản khỏi kho RAG."""
+async def delete_rag_document_endpoint(
+    doc_id: str,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Xoá 1 văn bản khỏi kho RAG. Yêu cầu quyền Admin."""
+    logger.warning(f"Admin {admin.get('ho_ten')} yêu cầu xoá văn bản RAG: {doc_id}")
     ok = await run_in_threadpool(rag_service.delete_document_from_rag, doc_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Không tìm thấy văn bản để xoá.")
@@ -191,11 +218,15 @@ async def preview_rag_upload_endpoint(file: UploadFile = File(...)):
 
 
 @router.post("/commit")
-async def commit_rag_endpoint(req: RagCommitRequest):
+async def commit_rag_endpoint(
+    req: RagCommitRequest,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
     """
     Bước 2: Sau khi cán bộ đã kiểm tra và chỉnh sửa xong thông tin,
-    bấm nút 'Phê duyệt & Nạp' để chính thức ghi vào kho CSDL SQLite RAG.
+    bấm nút 'Phê duyệt & Nạp' để chính thức ghi vào kho CSDL SQLite RAG. Yêu cầu quyền Admin.
     """
+    logger.info(f"Admin {admin.get('ho_ten')} phê duyệt nạp văn bản RAG: {req.so_hieu_vb}")
     ok, msg, res_data = await run_in_threadpool(rag_service.commit_reviewed_document, req.dict())
     if not ok:
         raise HTTPException(status_code=400, detail=msg)
@@ -210,9 +241,10 @@ async def commit_rag_endpoint(req: RagCommitRequest):
 # Router tìm kiếm ngoài prefix /api/rag để tương thích endpoint /api/search cũ
 search_router = APIRouter(tags=["Search"])
 
+
 @search_router.get("/api/search")
 async def search_documents_endpoint(q: str):
-    """Tìm kiếm nhanh toàn văn FTS5 BM25 trong kho văn bản."""
+    """Tìm kiếm nhanh toàn văn FTS5 Song ngữ (Có dấu + Không dấu + Đồng nghĩa) trong kho văn bản."""
     results = await run_in_threadpool(db_service.search_fts_bm25, query=q, limit=20)
-    return {"query": q, "results": results, "total": len(results)}
-
+    clean_results = [{k: v for k, v in r.items() if k != "embedding"} for r in results]
+    return {"query": q, "results": clean_results, "total": len(clean_results)}

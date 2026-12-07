@@ -49,7 +49,7 @@ REMOTE_DB_PATH = f"{REMOTE_APP_DIR}/data/chuyen_vien_ao.db"
 REMOTE_BACKUP_DIR = f"{REMOTE_APP_DIR}/backups"
 REMOTE_PYTHON = f"{REMOTE_APP_DIR}/.venv/bin/python"
 
-RAG_COPY_TABLES = ("so_van_ban", "van_ban_lien_ket", "van_ban_chunks")
+RAG_COPY_TABLES = ("so_van_ban", "van_ban_lien_ket", "van_ban_chunks", "van_ban_vectors")
 
 
 def _import_paramiko():
@@ -110,7 +110,9 @@ def inspect_local_rag(db_path: Path) -> Dict[str, int]:
         counts = {
             "so_van_ban": conn.execute("SELECT COUNT(*) FROM so_van_ban").fetchone()[0],
             "van_ban_chunks": conn.execute("SELECT COUNT(*) FROM van_ban_chunks").fetchone()[0],
+            "van_ban_vectors": conn.execute("SELECT COUNT(*) FROM van_ban_vectors").fetchone()[0],
             "van_ban_fts": conn.execute("SELECT COUNT(*) FROM van_ban_fts").fetchone()[0],
+            "van_ban_fts_nodiacritic": conn.execute("SELECT COUNT(*) FROM van_ban_fts_nodiacritic").fetchone()[0],
             "van_ban_lien_ket": conn.execute("SELECT COUNT(*) FROM van_ban_lien_ket").fetchone()[0],
             "with_embedding": conn.execute(
                 "SELECT COUNT(*) FROM van_ban_chunks WHERE embedding IS NOT NULL"
@@ -175,6 +177,15 @@ def build_rag_staging_db(local_db: Path, staging_db: Path) -> Tuple[Dict[str, in
                     "FROM van_ban_fts"
                 ),
             )
+            counts["van_ban_fts_nodiacritic"] = _copy_table_to_staging(
+                src,
+                dst,
+                "van_ban_fts_nodiacritic_rows",
+                src_query=(
+                    "SELECT chunk_id, doc_id, so_hieu_vb, trich_yeu_nodiacritic, section_path_nodiacritic, search_text_nodiacritic "
+                    "FROM van_ban_fts_nodiacritic"
+                ),
+            )
     finally:
         src.close()
         dst.close()
@@ -208,8 +219,8 @@ if actual_sha != expected_sha:
 
 def get_non_rag_tables(conn):
     excluded = {
-        "so_van_ban", "van_ban_chunks", "van_ban_lien_ket", "van_ban_fts",
-        "sqlite_sequence",
+        "so_van_ban", "van_ban_chunks", "van_ban_vectors", "van_ban_lien_ket",
+        "van_ban_fts", "van_ban_fts_nodiacritic", "sqlite_sequence",
     }
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
@@ -241,9 +252,35 @@ try:
     non_rag = get_non_rag_tables(conn)
     pre_snap = snapshot_tables(conn, non_rag)
 
+    # Đảm bảo bảng van_ban_vectors và van_ban_fts_nodiacritic tồn tại trên VPS
+    conn.execute("""
+    CREATE TABLE IF NOT EXISTS van_ban_vectors (
+        vec_id INTEGER PRIMARY KEY AUTOINCREMENT,
+        chunk_id INTEGER NOT NULL,
+        doc_id TEXT NOT NULL,
+        section_label TEXT,
+        sub_index INTEGER DEFAULT 0,
+        embedding BLOB NOT NULL,
+        embedding_dim INTEGER DEFAULT 3072,
+        embedding_model TEXT DEFAULT 'gemini-embedding-001',
+        FOREIGN KEY (chunk_id) REFERENCES van_ban_chunks(chunk_id) ON DELETE CASCADE
+    );
+    """)
+    conn.execute("""
+    CREATE VIRTUAL TABLE IF NOT EXISTS van_ban_fts_nodiacritic USING fts5(
+        chunk_id UNINDEXED,
+        doc_id UNINDEXED,
+        so_hieu_vb,
+        trich_yeu_nodiacritic,
+        section_path_nodiacritic,
+        search_text_nodiacritic,
+        tokenize="unicode61 remove_diacritics 2 tokenchars '-/.'"
+    );
+    """)
+
     # Kiểm tra cấu trúc bảng nguồn trong staging
     conn.execute("ATTACH DATABASE ? AS src;", (staging_db,))
-    copy_tables = ("so_van_ban", "van_ban_lien_ket", "van_ban_chunks")
+    copy_tables = ("so_van_ban", "van_ban_lien_ket", "van_ban_chunks", "van_ban_vectors")
 
     def table_cols(db_prefix, tbl):
         return [r[1] for r in conn.execute(f'PRAGMA {db_prefix}.table_info("{tbl}")').fetchall()]
@@ -258,7 +295,9 @@ try:
         col_map[tbl] = shared
 
     with conn:
+        conn.execute("DELETE FROM main.van_ban_fts_nodiacritic;")
         conn.execute("DELETE FROM main.van_ban_fts;")
+        conn.execute("DELETE FROM main.van_ban_vectors;")
         conn.execute("DELETE FROM main.van_ban_chunks;")
         conn.execute("DELETE FROM main.van_ban_lien_ket;")
         conn.execute("DELETE FROM main.so_van_ban;")
@@ -276,6 +315,15 @@ try:
             FROM src.van_ban_fts_rows;
             """
         )
+        conn.execute(
+            """
+            INSERT INTO main.van_ban_fts_nodiacritic (
+                chunk_id, doc_id, so_hieu_vb, trich_yeu_nodiacritic, section_path_nodiacritic, search_text_nodiacritic
+            )
+            SELECT chunk_id, doc_id, so_hieu_vb, trich_yeu_nodiacritic, section_path_nodiacritic, search_text_nodiacritic
+            FROM src.van_ban_fts_nodiacritic_rows;
+            """
+        )
 
     conn.execute("DETACH DATABASE src;")
 
@@ -288,7 +336,9 @@ try:
     counts = {
         "so_van_ban": conn.execute("SELECT COUNT(*) FROM so_van_ban").fetchone()[0],
         "van_ban_chunks": conn.execute("SELECT COUNT(*) FROM van_ban_chunks").fetchone()[0],
+        "van_ban_vectors": conn.execute("SELECT COUNT(*) FROM van_ban_vectors").fetchone()[0],
         "van_ban_fts": conn.execute("SELECT COUNT(*) FROM van_ban_fts").fetchone()[0],
+        "van_ban_fts_nodiacritic": conn.execute("SELECT COUNT(*) FROM van_ban_fts_nodiacritic").fetchone()[0],
         "van_ban_lien_ket": conn.execute("SELECT COUNT(*) FROM van_ban_lien_ket").fetchone()[0],
     }
     print(json.dumps({"rag_counts": counts, "non_rag_preserved": {k: v[0] for k, v in post_snap.items()}}, ensure_ascii=False))
