@@ -546,6 +546,14 @@ async def _classify(message: str, new_atts: List[Dict], has_pending: bool) -> Di
         valid = set(WORKFLOWS) | {"chinh_sua", "soan_thao", "tro_chuyen"}
         if intent not in valid:
             intent = _keyword_intent(message, new_atts, has_pending)
+        # Tránh ép soan_thao khi người dùng chỉ hỏi tra cứu hoặc viết bài phát biểu/bản tin/tờ rơi tự do
+        if intent == "soan_thao":
+            m_low = message.lower()
+            is_freeform_comms = bool(re.search(r"\b(bài\s*phát\s*biểu|phát\s*biểu\s*khai\s*mạc|bản\s*tin|tờ\s*rơi|tin\s*nhắn\s*zalo)\b", m_low))
+            has_draft_verb = bool(re.search(r"\b(soạn|soan|viết|viet|tạo|tao|dự\s*thảo|lập\s*khung|tham\s*mưu\s*văn\s*bản)\b", m_low))
+            looks_like_question = ("?" in m_low or bool(re.search(r"\b(là\s*gì|ra\s*sao|như\s*thế\s*nào|bao\s*nhiêu|ở\s*đâu|khi\s*nào|có\s+.{1,30}\s+không)\b", m_low)))
+            if is_freeform_comms or (looks_like_question and not has_draft_verb):
+                intent = "tro_chuyen"
         if intent == "chinh_sua" and not has_pending:
             intent = "tro_chuyen"
         data["intent"] = intent
@@ -1847,6 +1855,16 @@ async def handle_chat(
         names = ", ".join(a["name"] for a in new_atts)
         s["history"].append({"role": "user", "content": (message or "(gửi tệp)") + (f"\n[Đính kèm: {names}]" if names else "")})
 
+    # Chốt chặn độ MẬT cho tin nhắn chat trực tiếp (Secret Gatekeeper)
+    if message:
+        try:
+            from scripts.doc_reader import check_secret_document
+            is_sec, sec_warn = check_secret_document(message)
+            if is_sec:
+                return done(_reply(s, f"🔒 {sec_warn}"))
+        except Exception:
+            pass
+
     try:
         # 1. Nút bấm / lệnh duyệt - duyệt kèm BC thẩm định - huỷ
         is_confirm, include_bc, is_cancel = _parse_approval_command(action, message, bool(s.get("pending")))
@@ -2023,6 +2041,20 @@ async def handle_chat_stream(
     if message or new_atts:
         names = ", ".join(a["name"] for a in new_atts)
         s["history"].append({"role": "user", "content": (message or "(gửi tệp)") + (f"\n[Đính kèm: {names}]" if names else "")})
+
+    # Chốt chặn độ MẬT cho tin nhắn chat stream (Secret Gatekeeper)
+    if message:
+        try:
+            from scripts.doc_reader import check_secret_document
+            is_sec, sec_warn = check_secret_document(message)
+            if is_sec:
+                sec_msg = f"🔒 {sec_warn}"
+                res = _finalize_and_log(_reply(s, sec_msg))
+                yield f"event: token\ndata: {json.dumps({'chunk': sec_msg}, ensure_ascii=False)}\n\n"
+                yield f"event: done\ndata: {json.dumps(res, ensure_ascii=False)}\n\n"
+                return
+        except Exception:
+            pass
 
     try:
         is_confirm, include_bc, is_cancel = _parse_approval_command(action, message, bool(s.get("pending")))

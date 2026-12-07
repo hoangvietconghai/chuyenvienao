@@ -94,11 +94,11 @@ ANAPHORA_MARKERS = [
 
 # Từ khoá nhận diện câu hỏi thống kê / đếm số lượng
 STATS_PATTERNS = [
-    r'có\s+bao\s+nhiêu\s+(?:tệp\s+|file\s+)?(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định|công\s+văn)',
+    r'(?:có|đã\s+ban\s+hành|ban\s+hành)\s+bao\s+nhiêu\s+(?:tệp\s+|file\s+)?(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định|công\s+văn|thông\s+báo|chương\s+trình|đề\s+án|tờ\s+trình|hướng\s+dẫn)',
     r'thống\s+kê\s+(?:các|toàn\s+bộ|tổng\s+số|số\s+lượng|tổng\s+số\s+lượng)?\s*(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định|công\s+văn)',
-    r'đếm\s+số\s+lượng\s+(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo)',
-    r'danh\s+sách\s+(tất\s+cả\s+|toàn\s+bộ\s+)?(nghị\s+quyết|kế\s+hoạch|văn\s+bản)',
-    r'tổng\s+số\s+(?:lượng\s+)?(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo)'
+    r'đếm\s+số\s+lượng\s+(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định)',
+    r'danh\s+sách\s+(tất\s+cả\s+|toàn\s+bộ\s+)?(nghị\s+quyết|kế\s+hoạch|văn\s+bản|quyết\s+định)',
+    r'tổng\s+số\s+(?:lượng\s+)?(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định)'
 ]
 
 

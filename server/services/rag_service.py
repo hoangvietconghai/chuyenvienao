@@ -1773,13 +1773,20 @@ def retrieve_hybrid_context(
     unmatched_year = _has_unmatched_explicit_year(normalized_q, top_samples)
 
     is_out_of_scope = False
-    if query_vec:
+    off_topic_re = re.compile(
+        r"(xổ\s*số|soi\s*cầu|cặp\s*lô|bóng\s*đá|champions\s*league|uefa|công\s*thức\s*nấu|phở\s*bò|bún\s*chả|lẩu\s*cá|"
+        r"ly\s*hôn|sân\s*bay\s*quốc\s*tế|tàu\s*điện\s*ngầm)",
+        re.IGNORECASE,
+    )
+    if off_topic_re.search(normalized_q):
+        is_out_of_scope = True
+    elif query_vec:
         if top_vec_score < NEGATIVE_REJECTION_VECTOR_THRESHOLD and top_bigram < 0.20:
             is_out_of_scope = True
         elif unmatched_year and top_bigram < 0.25 and top_vec_score < 0.72:
             is_out_of_scope = True
     else:
-        if (top_bigram < 0.12 and top_lexical < 0.35) or (unmatched_year and top_bigram < 0.25):
+        if (top_bigram < 0.10 and top_lexical < 0.80) or (unmatched_year and top_bigram < 0.25):
             is_out_of_scope = True
 
     if is_out_of_scope:

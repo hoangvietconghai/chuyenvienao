@@ -102,7 +102,8 @@ def check_secret_document(text: str) -> Tuple[bool, str]:
     first_chunk = (text or "")[:1500].upper()
     secret_patterns = [
         r"\b(TỐI MẬT|TUYỆT MẬT)\b",
-        r"ĐỘ MẬT\s*:\s*(MẬT|TỐI MẬT|TUYỆT MẬT)",
+        r"\[(?:MẬT|TỐI\s+MẬT|TUYỆT\s+MẬT)\]",
+        r"ĐỘ MẬT\s*[:\-]\s*(MẬT|TỐI MẬT|TUYỆT MẬT)",
         r"(^|\n)\s*(MẬT|TỐI MẬT|TUYỆT MẬT)\s*(\n|$)",
     ]
     for pat in secret_patterns:

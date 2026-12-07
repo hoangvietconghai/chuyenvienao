@@ -237,8 +237,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 20:11:12*
-> *Quy mô: **64** tệp Python | **24,584** dòng mã | **55** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 21:09:45*
+> *Quy mô: **64** tệp Python | **24,624** dòng mã | **55** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -307,7 +307,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`server/__init__.py`](server/__init__.py) | 2 | 0 Funcs | Package server cho Hệ thống Chuyên viên ảo Văn phòng Đảng uỷ xã Công Hải. |
 | [`server/ai_connector.py`](server/ai_connector.py) | 1,076 | 1 Classes | server/ai_connector.py |
 | [`server/app.py`](server/app.py) | 115 | 3 Endpoints | server/app.py |
-| [`server/chat_engine.py`](server/chat_engine.py) | 2,169 | 37 Funcs | server/chat_engine.py |
+| [`server/chat_engine.py`](server/chat_engine.py) | 2,201 | 37 Funcs | server/chat_engine.py |
 | [`server/config.py`](server/config.py) | 212 | 0 Funcs | server/config.py |
 | [`server/logger.py`](server/logger.py) | 92 | 2 Funcs | server/logger.py |
 | [`server/plan_registry.py`](server/plan_registry.py) | 634 | 15 Funcs | server/plan_registry.py |
@@ -335,7 +335,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`server/services/gdrive_service.py`](server/services/gdrive_service.py) | 210 | 4 Funcs | server/services/gdrive_service.py |
 | [`server/services/knowledge_loader.py`](server/services/knowledge_loader.py) | 349 | 7 Funcs | server/services/knowledge_loader.py |
 | [`server/services/query_analyzer.py`](server/services/query_analyzer.py) | 566 | 10 Funcs | server/services/query_analyzer.py |
-| [`server/services/rag_service.py`](server/services/rag_service.py) | 2,082 | 27 Funcs | server/services/rag_service.py |
+| [`server/services/rag_service.py`](server/services/rag_service.py) | 2,089 | 27 Funcs | server/services/rag_service.py |
 | [`server/services/scheduler_service.py`](server/services/scheduler_service.py) | 311 | 10 Funcs | server/services/scheduler_service.py |
 | [`server/services/zalo_api.py`](server/services/zalo_api.py) | 155 | 6 Funcs | server/services/zalo_api.py |
 | [`server/services/zalo_bot_service.py`](server/services/zalo_bot_service.py) | 213 | 7 Funcs | server/services/zalo_bot_service.py |
@@ -352,7 +352,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/build_plan_registry.py`](scripts/build_plan_registry.py) | 188 | 1 Funcs | Khởi tạo và biên soạn Sổ Kế hoạch - Chỉ đạo nghiệp vụ của Đảng uỷ xã Công Hải |
 | [`scripts/deploy_remote.py`](scripts/deploy_remote.py) | 184 | 3 Funcs | scripts/deploy_remote.py |
 | [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 320 | 1 Classes | scripts/dhtn_scan_new.py |
-| [`scripts/doc_reader.py`](scripts/doc_reader.py) | 985 | 18 Funcs | scripts/doc_reader.py (v2) |
+| [`scripts/doc_reader.py`](scripts/doc_reader.py) | 986 | 18 Funcs | scripts/doc_reader.py (v2) |
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,411 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
 | [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 341 | 5 Funcs | scripts/generate_project_context.py |
