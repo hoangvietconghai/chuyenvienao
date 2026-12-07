@@ -1,6 +1,6 @@
 # TÀI LIỆU BỐI CẢNH DỰ ÁN TOÀN DIỆN (PROJECT MASTER CONTEXT DOSSIER)
 ## HỆ THỐNG CHUYÊN VIÊN ẢO VĂN PHÒNG ĐẢNG UỶ XÃ CÔNG HẢI, TỈNH KHÁNH HOÀ
-*(Cập nhật tự động: 07/12/2026 21:09:45 — Mô hình chính quyền địa phương 02 cấp & Thể thức HD 05-HD/VPTW)*
+*(Cập nhật tự động: 07/12/2026 21:35:52 — Mô hình chính quyền địa phương 02 cấp & Thể thức HD 05-HD/VPTW)*
 
 ---
 
@@ -156,8 +156,8 @@ Hệ thống sử dụng cơ sở dữ liệu SQLite tối ưu chế độ WAL (
 
 ## 📊 PHẦN 6: THỐNG KÊ QUY MÔ MÃ NGUỒN HIỆN TẠI
 
-- **Tổng số tệp mã nguồn Python:** **64** tệp
-- **Tổng số dòng mã nguồn:** **24,624** dòng
+- **Tổng số tệp mã nguồn Python:** **62** tệp
+- **Tổng số dòng mã nguồn:** **24,532** dòng
 - **Số lượng API Endpoints (FastAPI Routes):** **59** endpoints
 - **Các thư viện hạt nhân:** FastAPI, Uvicorn, Python-docx, SQLite3, NumPy, Google-genai, OpenAI SDK, Schedule, Requests, PyCryptodome.
 

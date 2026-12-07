@@ -237,8 +237,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 21:09:45*
-> *Quy mô: **64** tệp Python | **24,624** dòng mã | **55** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 21:35:51*
+> *Quy mô: **62** tệp Python | **24,532** dòng mã | **55** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -356,11 +356,9 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,411 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
 | [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 341 | 5 Funcs | scripts/generate_project_context.py |
-| [`scripts/log_guinhan.py`](scripts/log_guinhan.py) | 15 | 0 Funcs | scripts/log_guinhan.py |
 | [`scripts/mcp_conghai_server.py`](scripts/mcp_conghai_server.py) | 347 | 5 Funcs | scripts/mcp_conghai_server.py |
 | [`scripts/pull_db_from_vps.py`](scripts/pull_db_from_vps.py) | 117 | 1 Funcs | scripts/pull_db_from_vps.py |
 | [`scripts/push_rag_to_vps.py`](scripts/push_rag_to_vps.py) | 502 | 9 Funcs | scripts/push_rag_to_vps.py |
-| [`scripts/reindex_gemini_embeddings.py`](scripts/reindex_gemini_embeddings.py) | 77 | 1 Funcs | scripts/reindex_gemini_embeddings.py |
 | [`scripts/reindex_multivector.py`](scripts/reindex_multivector.py) | 340 | 4 Funcs | scripts/reindex_multivector.py |
 | [`scripts/run_zalo_bot.py`](scripts/run_zalo_bot.py) | 93 | 1 Funcs | scripts/run_zalo_bot.py |
 | [`scripts/seed_database.py`](scripts/seed_database.py) | 175 | 3 Funcs | scripts/seed_database.py |
