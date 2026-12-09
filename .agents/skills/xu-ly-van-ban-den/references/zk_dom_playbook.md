@@ -6,22 +6,21 @@
 
 ## 1. Kiến trúc Giao diện & Bảng Dữ liệu ĐHTN
 
-### 1.1. Bảng "Văn bản chờ xử lý" (13 cột chuẩn)
+### 1.1. Bảng "Văn bản chờ xử lý" (Cấu trúc DOM thực tế 24+ cột `td`)
 - **URL chính:** `https://dhtn.dcs.vn/app-view/theme/admin-ex/pages/main.zul` (Dashboard: `/app-view/view/home.html`).
-- **13 cột theo thứ tự:**
-  1. Checkbox chọn hàng loạt
-  2. STT
-  3. Thao tác (8 icon 2 hàng: *Chuyển văn bản, Xem chi tiết, Trả lại, Chuyển tiếp* / *Tạo tờ trình, Nhập ý kiến chỉ đạo, Xem luân chuyển, Chia sẻ*)
-  4. Đơn vị ban hành (có ô lọc text)
-  5. Số, ký hiệu (hyperlink mở modal chi tiết)
-  6. Trích yếu nội dung văn bản (kèm badge `[CT]` Chủ trì / `[PH]` Phối hợp)
-  7. Thể loại văn bản
-  8. Độ khẩn
-  9. Độ mật (luôn là Thường trên Internet)
-  10. Trạng thái văn bản
-  11. Thời gian nhận (`dd/mm/yyyy`)
-  12. Ý kiến chuyển *(dùng chung cả đợt chuyển — không dùng để đoán vai trò cá nhân)*
-  13. File văn bản (`*_dadongdau.pdf`)
+- **Ánh xạ chỉ số `td` thực tế trên `tr.z-listitem` (bắt đầu từ 0, dùng trực tiếp trong JS/`dhtn_scan_new.py`):**
+  + `td[0]`: Checkbox chọn hàng loạt
+  + `td[1]`: STT (`^\d+$`)
+  + `td[2]`: Thao tác (icon Chuyển văn bản, Xem chi tiết, Trả lại, Xem luân chuyển...)
+  + `td[3]`: Sổ văn bản | `td[4]`: Số đến | `td[5]`: **ID văn bản**
+  + `td[6]`: **Đơn vị ban hành** | `td[7]`: Đơn vị nhận
+  + `td[8]`: **Số, ký hiệu** (chứa `a.z-a` bấm mở modal chi tiết)
+  + `td[9]`: **Trích yếu nội dung văn bản** (chứa `a.z-a` dự phòng)
+  + `td[10]`: Ý kiến chỉ đạo | `td[11]`: Tham mưu chuyển | `td[12]`: **Thể loại văn bản**
+  + `td[13]`: Độ khẩn | `td[14]`: Độ mật | `td[15]`: Người gửi | `td[16]`: **Người ký**
+  + `td[18]`: Trạng thái văn bản | `td[19]`: **Ngày văn bản** (`dd/mm/yyyy`) | `td[20]`: **Thời gian nhận** (`dd/mm/yyyy`)
+  + `td[22]`: Ý kiến chuyển *(dùng chung cả đợt chuyển — không dùng để đoán vai trò cá nhân)*
+  + `td[23]` / `td[24]`: **File văn bản** (`*_dadongdau.pdf`)
 
 ### 1.2. Modal "Thông tin chi tiết văn bản" (Split-View 50/50)
 - **Nửa phải:** Trình xem `PDF.js` nhúng toàn văn file đã đóng dấu.
@@ -39,7 +38,8 @@
 6. Ban Xây dựng Đảng xã Công Hải
 7. Cơ quan Uỷ ban Kiểm tra xã Công Hải
 
-> **Lưu ý kỹ thuật so khớp chuỗi trên DOM web ĐHTN:** Text hiển thị trong dropdown và menu của phần mềm ĐHTN có thể chứa khoảng trắng không ngắt `\u00a0` và đặt dấu kiểu cũ (`u\u1ef7` thay cho `u\u1ef7`/`u\u1ef7` mới, `o\u00e0` kiểu cũ `o\u00e0`). Khi so khớp bằng JS, luôn chuẩn hoá `.replace(/\u00a0/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim()`.
+> **Lưu ý kỹ thuật so khớp chuỗi trên DOM web ĐHTN:** Text hiển thị trong dropdown và menu của phần mềm ĐHTN có thể chứa khoảng trắng không ngắt `\u00a0` và đặt dấu kiểu cũ (`ủy`, `òa`). Ngoài ra trong Unicode NFD, chữ **`đ`/`Đ` không tách dấu** nên **BẮT BUỘC** thay thế riêng `.replace(/[đĐ]/g, 'd')`. Công thức chuẩn hoá duy nhất:
+> `.replace(/\u00a0/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[đĐ]/g, 'd').toLowerCase().trim()`.
 
 ---
 
@@ -49,15 +49,18 @@
    - Các ID dạng `c56P...` thay đổi mỗi lần đổi đơn vị hoặc re-render. Luôn định vị bằng class/thuộc tính/text ổn định (`input.z-datebox-inp`, `input[placeholder="Chọn cá nhân"]`, `button` theo text `"Tìm kiếm"`, `"Xuất báo cáo"`, `"Tìm kiếm nâng cao"`).
 2. **Tiết kiệm Token (Cấm `snapshot -i` toàn trang `main.zul`):**
    - `snapshot -i -c` toàn trang `main.zul` trả về ~47 KB/lần. Chỉ truy vấn đúng bảng danh sách hoặc modal đang mở; giữ khoảng nghỉ **3–6 giây** giữa các thao tác.
-3. **Truyền lệnh JS qua PowerShell an toàn:**
+3. **Truyền lệnh JS chứa tiếng Việt qua PowerShell/Python an toàn (CẤM dùng `eval(atob(...))` thuần):**
    - Tuyệt đối không đặt `$(...)` trong ngoặc kép PowerShell và không truyền `@e...` thiếu dấu nháy đơn.
-   - Khi truyền JS có tiếng Việt hoặc ký tự đặc biệt: đặt trong PowerShell `here-string` (`@' ... '@`) với mã `\uXXXX`, mã hoá Base64 và chạy `eval(atob('...'))`.
-4. **Mở modal chi tiết & đóng modal `Biểu đồ xử lý`:**
-   - Nếu `scripts/dhtn_scan_new.py` gặp `MODAL_TIMEOUT`, tìm `a, span` có `textContent.trim() === '<Số ký hiệu>'` để click mở và chờ ~2 giây.
+   - **Bẫy UTF-8 quan trọng:** `atob()` trong JavaScript chỉ giải mã Latin-1, sẽ làm hỏng hoàn toàn mọi chuỗi tiếng Việt UTF-8 (dẫn tới `MODAL_TIMEOUT` 100%). Khi mã hoá Base64 UTF-8, **BẮT BUỘC** giải mã bằng `TextDecoder`:
+     `eval(new TextDecoder('utf-8').decode(Uint8Array.from(atob('<b64>'), c => c.charCodeAt(0))))` (hoặc viết tiếng Việt dưới dạng ASCII `\uXXXX`).
+4. **Mở modal chi tiết, phân trang & đóng modal `Biểu đồ xử lý`:**
+   - Nếu `scripts/dhtn_scan_new.py` gặp `MODAL_TIMEOUT`, kiểm tra lại giải mã UTF-8 và click `tr.children[8].querySelector('a.z-a') || tr.children[9].querySelector('a.z-a')`.
+   - Khi chuyển trang (`.z-paging-next`), **bắt buộc polling `zk.Widget.$(paging).getActivePage()`** đến khi số trang thực sự tăng lên (không ngủ cứng rồi đọc ngay vì dễ lặp trang hoặc sót trang).
    - Đóng modal `Biểu đồ xử lý`: dùng `agent-browser --cdp 9229 press Escape` (vì `.z-window-close` không ổn định).
 5. **Bấm nút `Hoàn thành` an toàn:**
-   - Trong DOM có nút ẩn `Hoàn thành phát hành` đứng trước nút `Hoàn thành` thật $\rightarrow$ lọc `offsetParent !== null && textContent.trim() === 'Hoàn thành'`.
-   - Khi mở modal `Hoàn thành xử lý văn bản`, nếu bảng bên trong có **từ 2 luồng trở lên**, **bắt buộc tích checkbox "Chọn tất cả" ở Cột 1, hàng tiêu đề đầu tiên** trước khi nhập `Nội dung hoàn thành` vào `textarea` và bấm `Hoàn thành`.
+   - Trong DOM có nút ẩn `Hoàn thành phát hành` đứng trước nút `Hoàn thành` thật $\rightarrow$ lọc `offsetParent !== null && (textContent || '').replace(/\u00a0/g, ' ').trim() === 'Hoàn thành'` (dùng `TextDecoder` hoặc `\u00e0` để không lỗi UTF-8).
+   - Khi mở modal `Hoàn thành xử lý văn bản`, nếu bảng bên trong có **từ 2 luồng trở lên**, **bắt buộc tích checkbox "Chọn tất cả" ở Cột 1, hàng tiêu đề đầu tiên** trước khi nhập `Nội dung hoàn thành` vào `textarea` (`zk.Widget.$(ta).setValue(...)` + `fireOnChange()`) và bấm `Hoàn thành`.
+   - Sau khi bấm gửi, chờ modal đóng hẳn (`openModals === 0`) và xác nhận `pw.getTotalSize()` giảm đúng `1`.
 6. **Pop-up `Chuyển văn bản` (`z-bandbox` chọn cá nhân):**
    - Ô `Ý kiến chuyển` (`textarea`) luôn có câu mặc định $\rightarrow$ **bắt buộc xoá sạch** trước khi nhập mới.
    - Mở `z-bandbox` (`input[placeholder="Chọn cá nhân"]`, `.z-bandbox-btn`). Trong popup `.z-bandbox-pp`, mỗi dòng `tr.z-listitem` có 3 checkbox: `[0] = Chủ trì`, `[1] = Phối hợp`, `[2] = Nhận để biết`.

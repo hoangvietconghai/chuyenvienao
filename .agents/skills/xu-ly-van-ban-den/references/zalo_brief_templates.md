@@ -54,3 +54,12 @@ Kính báo đồng chí xem xét, chỉ đạo!
 | **File PDF scan mờ, không có lớp text** | Bỏ sót hạn/chỉ tiêu | Chuyển qua `doc_reader.py` / OCR thị giác; đối soát kỹ các mốc số liệu và ngày tháng. |
 | **Văn bản kèm nhiều phụ lục/biểu mẫu** | Sót nhiệm vụ ẩn | Mở toàn bộ tệp trong Accordion `File đính kèm (X)` (cả 3 lớp: file chính, biểu mẫu `.docx`, tài liệu liên quan). |
 | **Chuyên viên nộp dự thảo chậm hạn** | Trễ hạn báo cáo cấp trên | Đối chiếu `Danh sách nhiệm vụ đơn vị` / `so_nhiem_vu`, tự động đưa vào mục cảnh báo đôn đốc trước 01 ngày. |
+
+---
+
+## 4. Chuẩn gửi tệp đính kèm (`.xlsx` / `.docx`) qua Zalo Bot API
+
+Khi cần gửi trực tiếp bảng Excel tổng hợp hoặc tệp dự thảo Word cho Phó Chánh Văn phòng qua Zalo Bot Platform (`bot-api.zaloplatforms.com`):
+- **Endpoint bắt buộc:** `POST https://bot-api.zaloplatforms.com/bot{ZALO_API_TOKEN}/sendFile` (dạng `multipart/form-data`, **KHÔNG** dùng `sendDocument` vì Zalo Bot chỉ hỗ trợ `sendPhoto`, `sendVoice`, `sendFile`).
+- **Trường form:** `data={"chat_id": ADMIN_ZALO_IDS[0], "caption": "<mô tả ngắn>"}` và `files={"file": ("<tên_file>", open(path, "rb"), "<mime_type>")}`.
+- Gửi kèm 01 tin nhắn tóm tắt qua `server.services.zalo_api.send_message()` nêu rõ tổng số liệu và nhóm cần phê duyệt.

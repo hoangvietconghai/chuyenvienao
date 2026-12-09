@@ -237,8 +237,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 07/12/2026 21:35:51*
-> *Quy mô: **62** tệp Python | **24,532** dòng mã | **55** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 09/12/2026 21:14:44*
+> *Quy mô: **62** tệp Python | **24,697** dòng mã | **55** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -351,7 +351,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/build_indicator_registry.py`](scripts/build_indicator_registry.py) | 325 | 1 Funcs | Tạo cơ sở dữ liệu các chỉ tiêu Nghị quyết Đại hội Đảng bộ xã Công Hải lần thứ I, nhiệm kỳ 2025 - 2030 |
 | [`scripts/build_plan_registry.py`](scripts/build_plan_registry.py) | 188 | 1 Funcs | Khởi tạo và biên soạn Sổ Kế hoạch - Chỉ đạo nghiệp vụ của Đảng uỷ xã Công Hải |
 | [`scripts/deploy_remote.py`](scripts/deploy_remote.py) | 184 | 3 Funcs | scripts/deploy_remote.py |
-| [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 320 | 1 Classes | scripts/dhtn_scan_new.py |
+| [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 485 | 1 Classes | scripts/dhtn_scan_new.py |
 | [`scripts/doc_reader.py`](scripts/doc_reader.py) | 986 | 18 Funcs | scripts/doc_reader.py (v2) |
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,411 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |

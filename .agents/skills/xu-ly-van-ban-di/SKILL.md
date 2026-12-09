@@ -39,14 +39,16 @@ description: >-
 
 ### Bước 1: Xuất Sổ văn bản đi theo khoảng ngày
 1. Mở Sidebar: **`VĂN BẢN ĐI` >> `Theo dõi văn bản đi`**.
-2. **⚠️ Đổi Combobox Đơn vị:** Hệ thống mặc định mở `Văn phòng Đảng uỷ xã Công Hải`; phải chuyển sang **`Đảng uỷ Xã Công Hải`** để thấy toàn bộ `-CV/ĐU`, `-KH/ĐU`, `-BC/ĐU`, `-TB/ĐU`, `-NQ/ĐU`, `-QĐ/ĐU`, `-CTr/ĐU` (xuất thêm đơn vị Văn phòng nếu cần kiểm tra `-CV/VPĐU`, `-BC/VPĐU`).
-3. Bấm **`Tìm kiếm nâng cao`**, đặt `Ngày tạo từ *` (tối thiểu bằng ngày nhận văn bản đến cũ nhất cần đối soát) và `Đến ngày *` $\rightarrow$ bấm **`Tìm kiếm`** $\rightarrow$ bấm **`Xuất báo cáo`** tải `Bao cao danh sach van ban.xls` (header tại Dòng 9, 11 cột).
+   - **⚠️ Lưu ý DOM menu trùng lặp:** Trong DOM có 2 bản sao (`expand-sub-menu-name-text` và `collapse-sub-menu-name-text`); bắt buộc chọn phần tử `.expand-sub-menu-name-text` đang hiển thị để tránh bấm vào menu ẩn.
+2. **⚠️ Đổi Combobox Đơn vị:** Hệ thống mặc định mở `Văn phòng Đảng uỷ xã Công Hải`; phải chuyển sang **`Đảng uỷ Xã Công Hải`** để thấy toàn bộ `-CV/ĐU`, `-KH/ĐU`, `-BC/ĐU`, `-TB/ĐU`, `-NQ/ĐU`, `-QĐ/ĐU`, `-CTr/ĐU` (xuất thêm đơn vị Văn phòng nếu cần kiểm tra `-CV/VPĐU`, `-BC/VPĐU`). Khi so khớp chuỗi combobox bằng JS, bắt buộc dùng công thức chuẩn hoá có `.replace(/[đĐ]/g, 'd')` theo [zk_dom_playbook.md](../xu-ly-van-ban-den/references/zk_dom_playbook.md).
+3. Bấm **`Tìm kiếm nâng cao`**, đặt `Ngày tạo từ *` (tối thiểu bằng ngày nhận văn bản đến cũ nhất cần đối soát) và `Đến ngày *` $\rightarrow$ bấm **`Tìm kiếm`** $\rightarrow$ bấm **`Xuất báo cáo`** (ưu tiên click thật qua CDP `#<btnId>`) tải `Bao cao danh sach van ban.xls` (header tại Dòng 9, 11 cột).
+4. **Kiểm tra tệp vừa tải (chống dùng nhầm file cũ):** Sau khi bấm `Xuất báo cáo`, bắt buộc kiểm tra `LastWriteTime` của tệp `.xls` trong `Downloads` (hoặc thư mục tải của profile Chrome CDP) để chắc chắn là tệp mới nhất. Nếu trình duyệt CDP không tải được vào `Downloads`, bổ sung đối soát với kho `data/chuyen_vien_ao.db` (`so_van_ban`) hoặc đọc trực tiếp các trang mới nhất của bảng `Theo dõi văn bản đi`.
 
 ### Bước 2: Lọc 3 tầng chống nhiễu & chống lệch trích yếu
 Vì trích yếu văn bản đi thường rút gọn hoặc đổi trật tự từ, **tuyệt đối không tìm bằng cả câu trích yếu dài**. Áp dụng lần lượt 3 tầng:
-1. **Tầng 1 — Lọc Thời gian hợp lệ:** Chỉ xét các văn bản đi có **`Ngày tạo >= Ngày nhận văn bản đến`** (loại bỏ triệt để văn bản cùng chuyên đề từ các tháng cũ).
-2. **Tầng 2 — Khớp Số hiệu văn bản gốc:** Tách số lõi của văn bản đến (VD: `145-KH/TU`, `3696`, `125-KL/TW`, `41-CTr/TU`) đối chiếu vào cột `Số ký hiệu` và `Trích yếu nội dung văn bản`.
-3. **Tầng 3 — Khớp Từ khoá ngắn đặc thù (2–4 từ):** Bỏ toàn bộ từ hành chính chung (*"triển khai thực hiện", "kế hoạch", "công văn", "báo cáo", "tỉnh uỷ", "đảng uỷ", "năm 2026"*); chỉ đối chiếu 2–3 cụm định danh cao (VD: `cống hiến`, `vị trí việc làm`, `học liệu số`, `04 thủ tục`, `chiếu sáng Suối Giếng`, `bí mật nhà nước`).
+1. **Tầng 1 — Lọc Thời gian hợp lệ (chuẩn hoá 2 định dạng ngày):** Chỉ xét các văn bản đi có **`Ngày tạo >= Ngày nhận văn bản đến`**. Bắt buộc parse được cả **`dd/mm/yyyy`** (trên ĐHTN) lẫn **`YYYY-MM-DD`** (trong `data/chuyen_vien_ao.db`); nếu không parse được ngày thì **bỏ qua**, tuyệt đối không bỏ sót bước lọc thời gian.
+2. **Tầng 2 — Khớp Số hiệu văn bản gốc:** Tách số hiệu đầy đủ của văn bản đến (VD: `145-KH/TU`, `296-CV/BTGTU`, `125-KL/TW`, `41-CTr/TU`) đối chiếu vào cột `Số ký hiệu` và `Trích yếu nội dung văn bản` (hoặc phần đầu căn cứ của văn bản đi).
+3. **Tầng 3 — Khớp Từ khoá ngắn đặc thù trên `Trích yếu`:** Loại bỏ toàn bộ từ hành chính chung (`STOPWORDS`: *"triển khai", "thực hiện", "kế hoạch", "công văn", "báo cáo", "tỉnh uỷ", "đảng uỷ", "khắc phục", "tồn tại", "hạn chế", "xây dựng", "kiểm tra", "giám sát", "năm 2026"*...); chỉ đối chiếu các cụm định danh cao (VD: `cống hiến`, `vị trí việc làm`, `học liệu số`, `04 thủ tục`, `chiếu sáng Suối Giếng`, `bí mật nhà nước`) **trên cột `Trích yếu`** (yêu cầu khớp từ 4 từ khoá đặc thù trở lên nếu không khớp số hiệu ở Tầng 2; không khớp tự do trên toàn văn dài để tránh dương tính giả).
 
 ### Bước 3: Xác minh & Kết luận
 - Khi khớp Tầng 1 + (Tầng 2 hoặc Tầng 3): kiểm tra cột `File văn bản` / mở PDF trong Modal Split-View 50/50 (nếu cần xác minh dòng *Căn cứ*).

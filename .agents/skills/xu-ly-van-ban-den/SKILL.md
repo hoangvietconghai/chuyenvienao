@@ -62,9 +62,10 @@ flowchart TD
 ```
 
 ### Bước 1: Quét `Văn bản chờ xử lý` & Đọc toàn văn PDF
-- **Phạm vi mặc định:** Chỉ quét hộp thư cá nhân `Văn bản chờ xử lý` của Phó Chánh VP (có thể chạy nhanh `python scripts/dhtn_scan_new.py` hoặc đọc bảng 13 cột theo [zk_dom_playbook.md](references/zk_dom_playbook.md)). Không quét mặc định `Theo dõi văn bản đến đơn vị` trừ khi có lệnh tra cứu toàn Đảng uỷ.
+- **Phạm vi mặc định:** Chỉ quét hộp thư cá nhân `Văn bản chờ xử lý` của Phó Chánh VP (chạy `python scripts/dhtn_scan_new.py --with-chart --read-pdf` hoặc đọc bảng theo ánh xạ 24+ `td` tại [zk_dom_playbook.md](references/zk_dom_playbook.md)). Không quét mặc định `Theo dõi văn bản đến đơn vị` trừ khi có lệnh tra cứu toàn Đảng uỷ.
 - **Đọc trạng thái dòng:** Chữ đỏ = Quá hạn (ưu tiên P0); chữ đen đậm = Chưa đọc; chữ xám = Đã đọc.
-- **Bắt buộc đọc toàn văn PDF** (Cột 13 hoặc khung `PDF.js` bên phải modal chi tiết) đối với **100% văn bản mới** để không bỏ sót chỉ tiêu hoặc hạn báo cáo ẩn trong nội dung/phụ lục.
+- **Bắt buộc đọc toàn văn PDF** (khung `PDF.js` `.textLayer` bên phải modal chi tiết; nếu là file scan ảnh hoặc `pdfText` rỗng thì tải `*_dadongdau.pdf` đọc bằng `doc_reader.py`) đối với **100% văn bản mới** để không bỏ sót chỉ tiêu hoặc hạn báo cáo ẩn trong nội dung/phụ lục.
+- **Chốt chặn Hậu kiểm chất lượng quét (Scan Quality Gate — BẮT BUỘC):** Trước khi tổng hợp báo cáo/Excel hoặc phân luồng, bắt buộc kiểm tra trường `stats` của JSON đầu ra: **`modal_timeouts == 0`** và tỷ lệ **`pdf_read_ok`** khớp thực tế. Nếu `modal_timeouts > 0` hoặc `pdfText` rỗng hàng loạt, **dừng ngay để sửa lỗi kỹ thuật**, tuyệt đối không xuất báo cáo trên dữ liệu rỗng.
 
 ### Bước 2: Giải mã `Biểu đồ xử lý` (Cấm suy đoán từ Cột 12)
 - **Cảnh báo nghiệp vụ:** Cột 12 (`Ý kiến chuyển`) dùng chung cho cả đợt chuyển nhiều người nhận $\rightarrow$ **TUYỆT ĐỐI KHÔNG** nhìn Cột 12 để đoán vai trò của đồng chí `Ngô Hoàng Việt`.

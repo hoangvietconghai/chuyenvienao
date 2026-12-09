@@ -6,12 +6,14 @@ Công cụ quét 1 lệnh danh sách "Văn bản chờ xử lý" trên ĐHTN (dh
 qua agent-browser --cdp <port> (mặc định 9229).
 
 Tính năng:
-- Quét tuần tự 1 luồng với nhịp độ tự nhiên (Human-Paced Throttling).
-- Polling động chờ cửa sổ chi tiết mở (tối đa 6s), khắc phục lỗi mạng chậm.
-- Trích xuất 13 cột bảng + Table 0 (lịch sử chuyển) + nvCount (Danh sách nhiệm vụ đơn vị).
+- Giải mã UTF-8 chuẩn (TextDecoder + atob) để không bao giờ lỗi tiếng Việt trong JS.
+- Quét tuần tự 1 luồng với nhịp độ tự nhiên 4-7 giây (Human-Paced Throttling — Quy chế 07-QC/TW).
+- Polling động chờ cửa sổ chi tiết mở (tối đa 8s) và kiểm tra activePage khi chuyển trang.
+- Trích xuất 24+ cột bảng + Table 0 (lịch sử chuyển) + nvCount (Danh sách nhiệm vụ đơn vị).
 - Tùy chọn --anchor để dừng ngay khi gặp số hiệu văn bản đã xử lý trước đó.
-- Tùy chọn --with-chart để mở thêm Biểu đồ xử lý (tab Danh sách).
-- Tùy chọn --read-pdf để bóc tách text từ khung PDF.js nhúng (hoặc file PDF tải về).
+- Tùy chọn --with-chart để mở thêm Biểu đồ xử lý (tab Danh sách) và đóng bằng Escape.
+- Tùy chọn --read-pdf để chờ PDF.js render textLayer/PDFViewerApplication và trích xuất text sạch.
+- Tự động tổng hợp chỉ số Scan Quality Gate (modal_timeouts, pdf_read_ok, pdf_empty).
 """
 
 import argparse
@@ -35,41 +37,69 @@ class ABClient:
         self.stats["stdin_chars"] += len(command)
         r = subprocess.run(command, shell=True, capture_output=True, text=True, encoding="utf-8")
         out = (r.stdout or "").strip()
+        if out.startswith("[agent-browser]"):
+            out = "\n".join(
+                line for line in out.splitlines() if not line.startswith("[agent-browser]")
+            ).strip()
         self.stats["stdout_chars"] += len(out)
         return r.returncode, out, (r.stderr or "").strip()
 
     def eval(self, js_code: str):
+        # Dùng TextDecoder để giải mã Base64 sang UTF-8 chuẩn (tránh lỗi Latin-1 của atob thuần)
         b64 = base64.b64encode(js_code.encode("utf-8")).decode("ascii")
-        return self.cmd(f"eval \"eval(atob('{b64}'))\"")
+        decoder_expr = (
+            f"eval(new TextDecoder('utf-8').decode("
+            f"Uint8Array.from(atob('{b64}'), c => c.charCodeAt(0))))"
+        )
+        return self.cmd(f'eval "{decoder_expr}"')
 
     @staticmethod
     def parse_out(out: str):
         if not out:
             return None
-        val = json.loads(out)
-        if isinstance(val, str):
-            return json.loads(val)
-        return val
+        try:
+            val = json.loads(out)
+            if isinstance(val, str):
+                try:
+                    return json.loads(val)
+                except Exception:
+                    return val
+            return val
+        except Exception:
+            return out
 
 
 def close_all_modals(ab: ABClient) -> None:
-    for _ in range(4):
+    """Đóng sạch tất cả modal đang mở (ưu tiên Escape cho Biểu đồ xử lý, sau đó nút Đóng)."""
+    for _ in range(5):
+        _, cnt_out, _ = ab.eval("""(() => {
+            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
+                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
+            return wins.length;
+        })()""")
+        cnt = ab.parse_out(cnt_out)
+        if not cnt or cnt == 0:
+            break
+        # Thử Escape trước (đóng Biểu đồ xử lý ổn định hơn .z-window-close)
+        ab.cmd("press Escape")
+        time.sleep(0.5)
         _, res_out, _ = ab.eval("""(() => {
             const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
                 .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
             if (wins.length === 0) return '0';
             const wTop = wins[wins.length - 1];
-            const btnClose = Array.from(wTop.querySelectorAll('button')).find(b => (b.innerText || '').trim() === 'Đóng')
+            const btnClose = Array.from(wTop.querySelectorAll('button'))
+                .find(b => b.offsetParent !== null && (b.textContent || '').replace(/\\u00a0/g, ' ').trim() === 'Đóng')
                 || wTop.querySelector('.z-window-highlighted-close, .z-window-close');
             if (btnClose) { btnClose.click(); return 'CLOSED_BTN'; }
             return 'NO_BTN';
         })()""")
-        if '"0"' in res_out or res_out == "0":
+        if res_out and ("0" == str(ab.parse_out(res_out))):
             break
-        time.sleep(0.6)
+        time.sleep(0.5)
 
 
-def wait_for_detail_modal(ab: ABClient, timeout_sec: float = 6.0) -> bool:
+def wait_for_detail_modal(ab: ABClient, timeout_sec: float = 8.0) -> bool:
     deadline = time.time() + timeout_sec
     while time.time() < deadline:
         _, out, _ = ab.eval("""(() => {
@@ -77,13 +107,25 @@ def wait_for_detail_modal(ab: ABClient, timeout_sec: float = 6.0) -> bool:
                 .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
             if (wins.length === 0) return '0';
             const top = wins[wins.length - 1];
-            const txt = top.innerText || '';
-            return txt.includes('Thông tin chi tiết văn bản') ? 'READY' : 'LOADING';
+            const txt = (top.innerText || '').replace(/\\u00a0/g, ' ');
+            return (txt.includes('Thông tin chi tiết văn bản') || txt.includes('Thông tin chi tiết')) ? 'READY' : 'LOADING';
         })()""")
-        if "READY" in out:
+        if "READY" in str(out):
             return True
-        time.sleep(0.4)
+        time.sleep(0.5)
     return False
+
+
+def get_active_page(ab: ABClient) -> int:
+    _, out, _ = ab.eval("""(() => {
+        const tp = Array.from(document.querySelectorAll('.z-tabpanel'))
+            .find(t => window.getComputedStyle(t).display !== 'none' && t.offsetHeight > 0);
+        const p = tp ? tp.querySelector('.z-paging') : document.querySelector('.z-paging');
+        const pw = p ? zk.Widget.$(p) : null;
+        return pw ? pw.getActivePage() : -1;
+    })()""")
+    val = ab.parse_out(out)
+    return int(val) if isinstance(val, int) else -1
 
 
 def get_page_rows(ab: ABClient):
@@ -104,9 +146,10 @@ def get_page_rows(ab: ABClient):
                     trich_yeu: (tds[9].innerText || '').replace(/\s+/g, ' ').trim(),
                     the_loai: (tds[12].innerText || '').trim(),
                     nguoi_ky: (tds[16].innerText || '').trim(),
+                    ngay_van_ban: (tds[19].innerText || '').trim(),
                     thoi_gian_nhan: (tds[20].innerText || '').trim(),
                     y_kien_chuyen: (tds[22].innerText || '').replace(/\s+/g, ' ').trim(),
-                    file: (tds[23].innerText || '').replace(/\s+/g, ' ').trim()
+                    file: (tds[24] ? (tds[24].innerText || '') : (tds[23].innerText || '')).replace(/\s+/g, ' ').trim()
                 });
             }
         });
@@ -114,7 +157,83 @@ def get_page_rows(ab: ABClient):
     })()
     """
     _, l_out, _ = ab.eval(js_list)
-    return ab.parse_out(l_out) or []
+    parsed = ab.parse_out(l_out)
+    return parsed if isinstance(parsed, list) else []
+
+
+def _extract_pdf_text_from_modal(ab: ABClient, wait_sec: float = 6.0) -> dict:
+    """Chờ PDF.js nạp xong (numPages > 0) và trích xuất text sạch qua PDFViewerApplication / .textLayer (loại bỏ toolbar)."""
+    deadline = time.time() + wait_sec
+    last_info = {"pdfText": "", "pdfSource": "none", "pdfPages": 0, "pdfAttachments": []}
+    while time.time() < deadline:
+        _, out, _ = ab.eval(r"""(async () => {
+            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
+                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
+            const detailWin = wins[wins.length - 1];
+            if (!detailWin) return JSON.stringify({pdfText: '', pdfSource: 'no_modal', pdfPages: 0, pdfAttachments: []});
+
+            const attachments = Array.from(detailWin.querySelectorAll('a'))
+                .map(a => ({text: (a.textContent || '').trim(), href: a.getAttribute('href') || ''}))
+                .filter(a => /\.(pdf|docx?|xlsx?)$/i.test(a.text));
+
+            let pdfText = '';
+            let pdfSource = 'none';
+            let pdfPages = 0;
+            const iframes = Array.from(detailWin.querySelectorAll('iframe'));
+            for (const ifr of iframes) {
+                try {
+                    const win = ifr.contentWindow;
+                    const doc = ifr.contentDocument;
+                    // Ưu tiên 1: PDFViewerApplication.pdfDocument (đọc toàn bộ các trang, không phụ thuộc cuộn trang)
+                    const pdfDoc = win && win.PDFViewerApplication && win.PDFViewerApplication.pdfDocument;
+                    if (pdfDoc && pdfDoc.numPages > 0) {
+                        pdfPages = pdfDoc.numPages;
+                        const maxP = Math.min(pdfDoc.numPages, 15);
+                        const parts = [];
+                        for (let p = 1; p <= maxP; p++) {
+                            const page = await pdfDoc.getPage(p);
+                            const tc = await page.getTextContent();
+                            parts.push(tc.items.map(it => it.str).join(' '));
+                        }
+                        const fullText = parts.join('\n').replace(/\s+/g, ' ').trim();
+                        if (fullText.length > 10) {
+                            pdfText = fullText;
+                            pdfSource = 'pdfjs_api';
+                        } else {
+                            pdfSource = 'pdfjs_scan_image_only';
+                        }
+                        break;
+                    }
+                    // Ưu tiên 2: .textLayer đã render trong DOM (tuyệt đối KHÔNG lấy body.innerText vì chứa toolbar PDF.js)
+                    if (doc) {
+                        const textLayers = Array.from(doc.querySelectorAll('.textLayer'));
+                        if (textLayers.length > 0) {
+                            const tlText = textLayers.map(tl => (tl.innerText || tl.textContent || '')).join('\n').replace(/\s+/g, ' ').trim();
+                            if (tlText.length > 10) {
+                                pdfText = tlText;
+                                pdfSource = 'pdfjs_textLayer';
+                                break;
+                            }
+                        }
+                    }
+                } catch (e) {
+                    pdfSource = 'cross_origin_or_err';
+                }
+            }
+            return JSON.stringify({
+                pdfText: pdfText.slice(0, 8000),
+                pdfSource,
+                pdfPages,
+                pdfAttachments: attachments.slice(0, 10)
+            });
+        })()""")
+        info = ab.parse_out(out)
+        if isinstance(info, dict):
+            last_info = info
+            if info.get("pdfSource") in ("pdfjs_api", "pdfjs_textLayer", "pdfjs_scan_image_only"):
+                return last_info
+        time.sleep(0.8)
+    return last_info
 
 
 def extract_detail(ab: ABClient, read_pdf: bool = False):
@@ -124,7 +243,7 @@ def extract_detail(ab: ABClient, read_pdf: bool = False):
         const detailWin = wins[wins.length - 1];
         if (!detailWin) return JSON.stringify({err: 'NO_DETAIL'});
 
-        const txt = detailWin.innerText || '';
+        const txt = (detailWin.innerText || '').replace(/\u00a0/g, ' ');
         const m = txt.match(/Danh sách nhiệm vụ đơn vị\s*\((\d+)\)/);
         const nvCount = m ? parseInt(m[1]) : 0;
 
@@ -140,48 +259,44 @@ def extract_detail(ab: ABClient, read_pdf: bool = False):
 
         document.querySelectorAll('.ab-chart-btn').forEach(e => e.classList.remove('ab-chart-btn'));
         const chartEl = Array.from(detailWin.querySelectorAll('button, a, div, span'))
-            .find(e => (e.innerText || '').trim() === 'Biểu đồ xử lý');
+            .find(e => e.offsetParent !== null && (e.innerText || '').replace(/\u00a0/g, ' ').trim() === 'Biểu đồ xử lý');
         if (chartEl) chartEl.classList.add('ab-chart-btn');
-
-        let pdfText = '';
-        try {
-            const ifr = detailWin.querySelector('iframe');
-            if (ifr && ifr.contentDocument && ifr.contentDocument.body) {
-                pdfText = (ifr.contentDocument.body.innerText || '').replace(/\s+/g, ' ').trim();
-            }
-        } catch (e) {}
 
         return JSON.stringify({
             nvCount,
             tables,
             hasChartBtn: !!chartEl,
-            pdfText: pdfText.slice(0, 6000),
             detailTextSample: txt.slice(0, 1500)
         });
     })()""")
-    data = ab.parse_out(d_out) or {}
-    if not read_pdf:
-        data.pop("pdfText", None)
+    data = ab.parse_out(d_out)
+    if not isinstance(data, dict):
+        return {"err": "PARSE_ERR"}
+    if read_pdf:
+        pdf_info = _extract_pdf_text_from_modal(ab, wait_sec=6.0)
+        data["pdfText"] = pdf_info.get("pdfText", "")
+        data["pdfSource"] = pdf_info.get("pdfSource", "none")
+        data["pdfPages"] = pdf_info.get("pdfPages", 0)
+        data["pdfAttachments"] = pdf_info.get("pdfAttachments", [])
     return data
 
 
 def extract_chart(ab: ABClient):
-    ab.cmd("click .ab-chart-btn")
-    time.sleep(1.8)
+    ab.eval("(() => { const el = document.querySelector('.ab-chart-btn'); if (el) el.click(); })()")
+    time.sleep(2.2)
     _, t_out, _ = ab.eval("""(() => {
-        document.querySelectorAll('.ab-listtab-btn').forEach(e => e.classList.remove('ab-listtab-btn'));
         const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
             .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
         const cw = wins[wins.length - 1];
         if (!cw) return '0';
-        const tabs = Array.from(cw.querySelectorAll('.z-tab, a, span, div'))
-            .filter(e => (e.innerText || '').trim() === 'Danh sách');
-        if (tabs.length > 0) { tabs[tabs.length - 1].classList.add('ab-listtab-btn'); return '1'; }
+        const tabs = Array.from(cw.querySelectorAll('.z-tab, .z-tab-text, a, span'))
+            .filter(e => e.offsetParent !== null && (e.textContent || '').replace(/\\u00a0/g, ' ').trim() === 'Danh sách');
+        if (tabs.length > 0) { tabs[tabs.length - 1].click(); return '1'; }
         return '0';
     })()""")
-    if "1" not in t_out:
+    if "1" not in str(t_out):
+        ab.cmd("press Escape")
         return {}
-    ab.cmd("click .ab-listtab-btn")
     time.sleep(1.5)
     _, c_out, _ = ab.eval(r"""(() => {
         const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
@@ -197,7 +312,11 @@ def extract_chart(ab: ABClient):
         });
         return JSON.stringify({totalRows, rows});
     })()""")
-    return ab.parse_out(c_out) or {}
+    parsed = ab.parse_out(c_out)
+    # Đóng modal Biểu đồ xử lý bằng Escape (ổn định theo zk_dom_playbook)
+    ab.cmd("press Escape")
+    time.sleep(0.5)
+    return parsed if isinstance(parsed, dict) else {}
 
 
 def scan_pending_docs(
@@ -206,27 +325,38 @@ def scan_pending_docs(
     anchor: str = "",
     with_chart: bool = False,
     read_pdf: bool = False,
-    min_delay: float = 1.0,
-    max_delay: float = 1.8,
+    min_delay: float = 4.0,
+    max_delay: float = 6.5,
 ):
     ab = ABClient(cdp_port=cdp_port)
     t_start = time.time()
     close_all_modals(ab)
 
-    # Quay về trang 1
+    # Quay về trang 1 và kiểm tra chắc chắn activePage == 0
     ab.eval("""(() => {
         const tp = Array.from(document.querySelectorAll('.z-tabpanel'))
             .find(t => window.getComputedStyle(t).display !== 'none' && t.offsetHeight > 0);
         const firstBtn = tp ? tp.querySelector('.z-paging-first') : null;
-        if (firstBtn) firstBtn.click();
+        if (firstBtn && !firstBtn.disabled && !firstBtn.classList.contains('z-paging-disabled')) {
+            firstBtn.click();
+        }
     })()""")
-    time.sleep(2.0)
+    for _ in range(10):
+        time.sleep(0.6)
+        if get_active_page(ab) == 0:
+            break
 
     results = []
+    seen_ids = set()
     anchor_norm = anchor.strip().upper()
     stop_scan = False
+    modal_timeouts = 0
+    pdf_read_ok = 0
+    pdf_empty = 0
+    chart_ok = 0
 
     while len(results) < limit and not stop_scan:
+        cur_page = get_active_page(ab)
         page_rows = get_page_rows(ab)
         if not page_rows:
             break
@@ -234,11 +364,14 @@ def scan_pending_docs(
         for idx, row_info in enumerate(page_rows):
             if len(results) >= limit:
                 break
+            if row_info["doc_id"] in seen_ids:
+                continue
             if anchor_norm and row_info.get("so_ky_hieu", "").strip().upper() == anchor_norm:
                 print(f"Reached anchor: {row_info['so_ky_hieu']}. Stopping.", flush=True)
                 stop_scan = True
                 break
 
+            seen_ids.add(row_info["doc_id"])
             print(f"[{len(results) + 1}] Scanning STT {row_info['stt']}: {row_info['so_ky_hieu']}...", flush=True)
             ab.eval(f"""(() => {{
                 const tp = Array.from(document.querySelectorAll('.z-tabpanel'))
@@ -252,15 +385,21 @@ def scan_pending_docs(
                 }}
             }})()""")
 
-            if wait_for_detail_modal(ab, timeout_sec=6.0):
-                if read_pdf:
-                    time.sleep(1.0)
+            if wait_for_detail_modal(ab, timeout_sec=8.0):
                 row_info["detail"] = extract_detail(ab, read_pdf=read_pdf)
+                if read_pdf:
+                    if (row_info["detail"].get("pdfText") or "").strip():
+                        pdf_read_ok += 1
+                    else:
+                        pdf_empty += 1
                 if with_chart and row_info["detail"].get("hasChartBtn"):
                     row_info["chart"] = extract_chart(ab)
+                    if row_info["chart"].get("rows"):
+                        chart_ok += 1
                 else:
                     row_info["chart"] = {}
             else:
+                modal_timeouts += 1
                 row_info["detail"] = {"err": "MODAL_TIMEOUT"}
                 row_info["chart"] = {}
 
@@ -273,19 +412,35 @@ def scan_pending_docs(
                 const tp = Array.from(document.querySelectorAll('.z-tabpanel'))
                     .find(t => window.getComputedStyle(t).display !== 'none' && t.offsetHeight > 0);
                 const nextBtn = tp ? tp.querySelector('.z-paging-next') : null;
-                if (nextBtn && !nextBtn.disabled && !nextBtn.classList.contains('z-paging-btn-disd')) {
+                if (nextBtn && !nextBtn.disabled
+                    && !nextBtn.classList.contains('z-paging-btn-disd')
+                    && !nextBtn.classList.contains('z-paging-disabled')) {
                     nextBtn.click();
                     return '1';
                 }
                 return '0';
             })()""")
-            if "1" not in has_next:
+            if "1" not in str(has_next):
                 break
-            time.sleep(2.2)
+            # Polling activePage để chống lặp trang hoặc sót trang
+            expected_page = cur_page + 1
+            advanced = False
+            for _ in range(15):
+                time.sleep(0.7)
+                if get_active_page(ab) == expected_page:
+                    advanced = True
+                    break
+            if not advanced:
+                print(f"[WARN] Không thể chuyển sang trang {expected_page}, dừng quét.", flush=True)
+                break
 
     elapsed = round(time.time() - t_start, 2)
     ab.stats["elapsed_sec"] = elapsed
     ab.stats["est_tokens_io"] = round((ab.stats["stdin_chars"] + ab.stats["stdout_chars"]) / 4)
+    ab.stats["modal_timeouts"] = modal_timeouts
+    ab.stats["pdf_read_ok"] = pdf_read_ok
+    ab.stats["pdf_empty"] = pdf_empty
+    ab.stats["chart_ok"] = chart_ok
     return {"stats": ab.stats, "docs": results}
 
 
@@ -295,8 +450,10 @@ def main():
     parser.add_argument("--limit", type=int, default=10, help="Số văn bản tối đa cần quét (mặc định 10)")
     parser.add_argument("--anchor", type=str, default="", help="Dừng khi gặp Số, ký hiệu văn bản này")
     parser.add_argument("--with-chart", action="store_true", help="Mở thêm Biểu đồ xử lý cho từng văn bản")
-    parser.add_argument("--read-pdf", action="store_true", help="Đọc text từ khung PDF.js nhúng (nếu cùng origin)")
-    parser.add_argument("--out", type=str, default="scratch/dhtn_latest_scan.json", help="Đường dẫn file JSON đầu ra")
+    parser.add_argument("--read-pdf", action="store_true", help="Đọc text từ khung PDF.js nhúng (chờ textLayer)")
+    parser.add_argument("--min-delay", type=float, default=4.0, help="Độ trễ tối thiểu giữa các VB (giây, mặc định 4.0 theo 07-QC/TW)")
+    parser.add_argument("--max-delay", type=float, default=6.5, help="Độ trễ tối đa giữa các VB (giây, mặc định 6.5 theo 07-QC/TW)")
+    parser.add_argument("--out", type=str, default="data/tmp/dhtn_latest_scan.json", help="Đường dẫn file JSON đầu ra")
     args = parser.parse_args()
 
     payload = scan_pending_docs(
@@ -305,6 +462,8 @@ def main():
         anchor=args.anchor,
         with_chart=args.with_chart,
         read_pdf=args.read_pdf,
+        min_delay=args.min_delay,
+        max_delay=args.max_delay,
     )
 
     out_path = Path(args.out)
@@ -312,7 +471,13 @@ def main():
     out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
 
     s = payload["stats"]
-    print(f"Done: {len(payload['docs'])} docs | {s['elapsed_sec']}s | {s['ab_calls']} calls | ~{s['est_tokens_io']} I/O tokens -> {out_path}")
+    print(
+        f"Done: {len(payload['docs'])} docs | {s['elapsed_sec']}s | "
+        f"timeouts={s['modal_timeouts']} | pdf_ok={s['pdf_read_ok']}/{s['pdf_read_ok'] + s['pdf_empty']} | "
+        f"chart_ok={s['chart_ok']} -> {out_path}"
+    )
+    if s["modal_timeouts"] > 0:
+        print(f"[WARNING] Phát hiện {s['modal_timeouts']} văn bản bị MODAL_TIMEOUT! Kiểm tra lại trước khi tổng hợp.", file=sys.stderr)
     return 0
 
 
