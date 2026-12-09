@@ -199,6 +199,8 @@ ZALO_API_TOKEN = os.getenv("ZALO_API_TOKEN", "")
 ZALO_WEBHOOK_SECRET = os.getenv("ZALO_WEBHOOK_SECRET", "")
 ADMIN_ZALO_IDS = [x.strip() for x in os.getenv("ADMIN_ZALO_IDS", "").split(",") if x.strip()]
 SERVER_DOMAIN = os.getenv("SERVER_DOMAIN", "")
+# Cờ bật/tắt gửi tin nhắc việc Zalo tự động (đặt false trên 1 máy nếu chạy song song VPS & Máy riêng)
+ENABLE_ZALO_REMINDERS = os.getenv("ENABLE_ZALO_REMINDERS", "true").strip().lower() in ("1", "true", "yes", "on")
 
 # --- CẤU HÌNH GOOGLE DRIVE THƯ MỤC CHIA SẺ ---
 GDRIVE_FOLDER_ID = os.getenv("GDRIVE_FOLDER_ID", "1IhUuenISqXs_KeSkWqSI_5423DNstxGF")

@@ -83,6 +83,11 @@ def parse_args() -> argparse.Namespace:
         help="Cho phép đồng bộ ngay cả khi kho RAG cục bộ đang có 0 văn bản.",
     )
     parser.add_argument(
+        "--sync-tasks",
+        action="store_true",
+        help="Gộp thêm (upsert không xoá) các nhiệm vụ mới từ bảng so_nhiem_vu cục bộ lên VPS.",
+    )
+    parser.add_argument(
         "--yes",
         action="store_true",
         help="Bỏ qua bước hỏi xác nhận y/N (vẫn yêu cầu nhập mật khẩu SSH).",
@@ -151,11 +156,10 @@ def _copy_table_to_staging(src: sqlite3.Connection, dst: sqlite3.Connection, tab
     return len(rows)
 
 
-def build_rag_staging_db(local_db: Path, staging_db: Path) -> Tuple[Dict[str, int], str]:
+def build_rag_staging_db(local_db: Path, staging_db: Path, include_tasks: bool = False) -> Tuple[Dict[str, int], str]:
     """
     Trích xuất CHỈ 4 bảng RAG từ CSDL cục bộ sang một tệp SQLite tạm độc lập.
-    Bảng `van_ban_fts` được xuất sang bảng thường `van_ban_fts_rows` để VPS tự
-    dựng lại chỉ mục FTS5 nguyên bản.
+    Nếu include_tasks=True, đóng gói thêm bảng `so_nhiem_vu` để gộp an toàn (không xoá dữ liệu VPS).
     """
     if staging_db.exists():
         staging_db.unlink()
@@ -168,6 +172,8 @@ def build_rag_staging_db(local_db: Path, staging_db: Path) -> Tuple[Dict[str, in
         with dst:
             for tbl in RAG_COPY_TABLES:
                 counts[tbl] = _copy_table_to_staging(src, dst, tbl)
+            if include_tasks:
+                counts["so_nhiem_vu"] = _copy_table_to_staging(src, dst, "so_nhiem_vu")
             counts["van_ban_fts"] = _copy_table_to_staging(
                 src,
                 dst,
@@ -217,11 +223,13 @@ actual_sha = calc_sha(staging_db)
 if actual_sha != expected_sha:
     raise RuntimeError(f"Checksum tệp staging không khớp: {actual_sha} != {expected_sha}")
 
-def get_non_rag_tables(conn):
+def get_non_rag_tables(conn, exclude_tasks=False):
     excluded = {
         "so_van_ban", "van_ban_chunks", "van_ban_vectors", "van_ban_lien_ket",
         "van_ban_fts", "van_ban_fts_nodiacritic", "sqlite_sequence",
     }
+    if exclude_tasks:
+        excluded.add("so_nhiem_vu")
     rows = conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"
     ).fetchall()
@@ -249,7 +257,14 @@ shutil.copy2(remote_db, backup_db)
 conn = sqlite3.connect(remote_db, timeout=30.0)
 try:
     conn.execute("PRAGMA foreign_keys=ON;")
-    non_rag = get_non_rag_tables(conn)
+    # Kiểm tra xem staging có kèm bảng so_nhiem_vu (--sync-tasks) không
+    _probe = sqlite3.connect(staging_db, timeout=15.0)
+    has_staging_tasks = bool(
+        _probe.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='so_nhiem_vu'").fetchone()
+    )
+    _probe.close()
+
+    non_rag = get_non_rag_tables(conn, exclude_tasks=has_staging_tasks)
     pre_snap = snapshot_tables(conn, non_rag)
 
     # Đảm bảo bảng van_ban_vectors và van_ban_fts_nodiacritic tồn tại trên VPS
@@ -325,6 +340,22 @@ try:
             """
         )
 
+        # Gộp thêm nhiệm vụ mới từ local (chỉ chèn bản ghi chưa tồn tại theo task_fingerprint & task_id, không xoá dữ liệu VPS)
+        if has_staging_tasks:
+            dst_tcols = table_cols("main", "so_nhiem_vu")
+            src_tcols = set(table_cols("src", "so_nhiem_vu"))
+            shared_tcols = [c for c in dst_tcols if c in src_tcols]
+            if shared_tcols:
+                tcols_sql = ", ".join(f'"{c}"' for c in shared_tcols)
+                conn.execute(
+                    f"""
+                    INSERT OR IGNORE INTO main.so_nhiem_vu ({tcols_sql})
+                    SELECT {tcols_sql} FROM src.so_nhiem_vu
+                    WHERE task_fingerprint NOT IN (SELECT task_fingerprint FROM main.so_nhiem_vu WHERE task_fingerprint IS NOT NULL)
+                      AND task_id NOT IN (SELECT task_id FROM main.so_nhiem_vu);
+                    """
+                )
+
     conn.execute("DETACH DATABASE src;")
 
     post_snap = snapshot_tables(conn, non_rag)
@@ -399,9 +430,12 @@ def main():
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     with tempfile.TemporaryDirectory() as tmp_dir:
         staging_local = Path(tmp_dir) / f"rag_staging_{timestamp}.db"
-        staging_counts, staging_sha = build_rag_staging_db(LOCAL_DB_PATH, staging_local)
+        staging_counts, staging_sha = build_rag_staging_db(
+            LOCAL_DB_PATH, staging_local, include_tasks=args.sync_tasks
+        )
         size_mb = staging_local.stat().st_size / (1024 * 1024)
-        print(f"\n>> [2/5] Đã đóng gói tệp staging CHỈ chứa 4 bảng RAG ({size_mb:.2f} MB, SHA-256: {staging_sha[:12]}...)")
+        extra_note = f" + so_nhiem_vu ({staging_counts.get('so_nhiem_vu', 0)} việc)" if args.sync_tasks else ""
+        print(f"\n>> [2/5] Đã đóng gói tệp staging 4 bảng RAG{extra_note} ({size_mb:.2f} MB, SHA-256: {staging_sha[:12]}...)")
 
         if args.dry_run:
             print("\n✅ [DRY-RUN] Kiểm tra đóng gói cục bộ thành công! Chưa tải dữ liệu lên VPS.")

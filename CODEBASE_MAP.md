@@ -237,8 +237,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 09/12/2026 21:14:44*
-> *Quy mô: **62** tệp Python | **24,697** dòng mã | **55** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 09/12/2026 22:14:23*
+> *Quy mô: **63** tệp Python | **25,629** dòng mã | **55** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -308,7 +308,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`server/ai_connector.py`](server/ai_connector.py) | 1,076 | 1 Classes | server/ai_connector.py |
 | [`server/app.py`](server/app.py) | 115 | 3 Endpoints | server/app.py |
 | [`server/chat_engine.py`](server/chat_engine.py) | 2,201 | 37 Funcs | server/chat_engine.py |
-| [`server/config.py`](server/config.py) | 212 | 0 Funcs | server/config.py |
+| [`server/config.py`](server/config.py) | 214 | 0 Funcs | server/config.py |
 | [`server/logger.py`](server/logger.py) | 92 | 2 Funcs | server/logger.py |
 | [`server/plan_registry.py`](server/plan_registry.py) | 634 | 15 Funcs | server/plan_registry.py |
 | [`server/prompts/__init__.py`](server/prompts/__init__.py) | 2 | 0 Funcs | Package chứa các bộ Prompt chuyên sâu tối ưu riêng cho DeepSeek API. |
@@ -329,14 +329,14 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`server/services/__init__.py`](server/services/__init__.py) | 6 | 0 Funcs | server/services |
 | [`server/services/agent_tools.py`](server/services/agent_tools.py) | 667 | 12 Funcs | server/services/agent_tools.py |
 | [`server/services/backup_service.py`](server/services/backup_service.py) | 187 | 5 Funcs | server/services/backup_service.py |
-| [`server/services/db_service.py`](server/services/db_service.py) | 2,631 | 59 Funcs | server/services/db_service.py |
+| [`server/services/db_service.py`](server/services/db_service.py) | 2,724 | 63 Funcs | server/services/db_service.py |
 | [`server/services/doc_linter.py`](server/services/doc_linter.py) | 828 | 12 Funcs | server/services/doc_linter.py |
 | [`server/services/embedding_service.py`](server/services/embedding_service.py) | 363 | 14 Funcs | server/services/embedding_service.py |
 | [`server/services/gdrive_service.py`](server/services/gdrive_service.py) | 210 | 4 Funcs | server/services/gdrive_service.py |
 | [`server/services/knowledge_loader.py`](server/services/knowledge_loader.py) | 349 | 7 Funcs | server/services/knowledge_loader.py |
 | [`server/services/query_analyzer.py`](server/services/query_analyzer.py) | 566 | 10 Funcs | server/services/query_analyzer.py |
 | [`server/services/rag_service.py`](server/services/rag_service.py) | 2,089 | 27 Funcs | server/services/rag_service.py |
-| [`server/services/scheduler_service.py`](server/services/scheduler_service.py) | 311 | 10 Funcs | server/services/scheduler_service.py |
+| [`server/services/scheduler_service.py`](server/services/scheduler_service.py) | 421 | 11 Funcs | server/services/scheduler_service.py |
 | [`server/services/zalo_api.py`](server/services/zalo_api.py) | 155 | 6 Funcs | server/services/zalo_api.py |
 | [`server/services/zalo_bot_service.py`](server/services/zalo_bot_service.py) | 213 | 7 Funcs | server/services/zalo_bot_service.py |
 | [`server/utils/__init__.py`](server/utils/__init__.py) | 6 | 0 Funcs | server/utils |
@@ -352,13 +352,14 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/build_plan_registry.py`](scripts/build_plan_registry.py) | 188 | 1 Funcs | Khởi tạo và biên soạn Sổ Kế hoạch - Chỉ đạo nghiệp vụ của Đảng uỷ xã Công Hải |
 | [`scripts/deploy_remote.py`](scripts/deploy_remote.py) | 184 | 3 Funcs | scripts/deploy_remote.py |
 | [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 485 | 1 Classes | scripts/dhtn_scan_new.py |
+| [`scripts/dhtn_sync_vb_di.py`](scripts/dhtn_sync_vb_di.py) | 693 | 13 Funcs | scripts/dhtn_sync_vb_di.py |
 | [`scripts/doc_reader.py`](scripts/doc_reader.py) | 986 | 18 Funcs | scripts/doc_reader.py (v2) |
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,411 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
 | [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 341 | 5 Funcs | scripts/generate_project_context.py |
 | [`scripts/mcp_conghai_server.py`](scripts/mcp_conghai_server.py) | 347 | 5 Funcs | scripts/mcp_conghai_server.py |
 | [`scripts/pull_db_from_vps.py`](scripts/pull_db_from_vps.py) | 117 | 1 Funcs | scripts/pull_db_from_vps.py |
-| [`scripts/push_rag_to_vps.py`](scripts/push_rag_to_vps.py) | 502 | 9 Funcs | scripts/push_rag_to_vps.py |
+| [`scripts/push_rag_to_vps.py`](scripts/push_rag_to_vps.py) | 536 | 9 Funcs | scripts/push_rag_to_vps.py |
 | [`scripts/reindex_multivector.py`](scripts/reindex_multivector.py) | 340 | 4 Funcs | scripts/reindex_multivector.py |
 | [`scripts/run_zalo_bot.py`](scripts/run_zalo_bot.py) | 93 | 1 Funcs | scripts/run_zalo_bot.py |
 | [`scripts/seed_database.py`](scripts/seed_database.py) | 175 | 3 Funcs | scripts/seed_database.py |

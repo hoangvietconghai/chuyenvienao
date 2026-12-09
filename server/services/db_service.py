@@ -168,6 +168,30 @@ def init_database() -> None:
         # 4. Loại bỏ bảng Sổ Tiêu chí cũ (nếu có)
         cursor.execute("DROP TABLE IF EXISTS so_tieu_chi;")
 
+        # 4B. Bảng Mốc kép (Dual Watermark) đồng bộ ĐHTN Văn bản đi định kỳ
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS dhtn_sync_state (
+            sync_key TEXT PRIMARY KEY,
+            last_synced_date TEXT,
+            last_run_at TEXT,
+            last_doc_id TEXT,
+            notes TEXT
+        );
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS dhtn_vb_di_processed (
+            eoffice_id TEXT PRIMARY KEY,
+            so_ky_hieu TEXT,
+            ngay_tao TEXT,
+            the_loai TEXT,
+            status TEXT DEFAULT 'OK',
+            rag_ingested INTEGER DEFAULT 0,
+            tasks_created INTEGER DEFAULT 0,
+            processed_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        cursor.execute("CREATE INDEX IF NOT EXISTS idx_vbdi_proc_date ON dhtn_vb_di_processed(ngay_tao);")
+
         # 5. Bảng Kho Văn bản Hành chính
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS so_van_ban (
@@ -2625,6 +2649,75 @@ def get_recent_system_logs(max_lines: int = 80) -> List[str]:
             return [line.strip() for line in lines[-max_lines:]]
     except Exception as ex:
         return [f"[ERROR] Không thể đọc tệp log: {ex}"]
+
+
+# ==============================================================================
+# CÁC HÀM QUẢN LÝ MỐC KÉP ĐỒNG BỘ ĐHTN (DUAL WATERMARK)
+# ==============================================================================
+
+def get_dhtn_sync_state(sync_key: str = "vb_di_dang_uy") -> Optional[Dict[str, Any]]:
+    """Lấy trạng thái mốc đồng bộ ĐHTN gần nhất theo sync_key."""
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM dhtn_sync_state WHERE sync_key = ?",
+            (sync_key,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def update_dhtn_sync_state(
+    sync_key: str,
+    last_synced_date: str,
+    last_doc_id: Optional[str] = None,
+    notes: Optional[str] = None,
+) -> None:
+    """Cập nhật mốc ngày đã đồng bộ xong 100%."""
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    with get_db_connection() as conn:
+        conn.execute("""
+            INSERT INTO dhtn_sync_state (sync_key, last_synced_date, last_run_at, last_doc_id, notes)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(sync_key) DO UPDATE SET
+                last_synced_date = excluded.last_synced_date,
+                last_run_at = excluded.last_run_at,
+                last_doc_id = COALESCE(excluded.last_doc_id, dhtn_sync_state.last_doc_id),
+                notes = COALESCE(excluded.notes, dhtn_sync_state.notes)
+        """, (sync_key, last_synced_date, now_str, last_doc_id, notes))
+
+
+def is_vb_di_processed(eoffice_id: str) -> bool:
+    """Kiểm tra văn bản đi đã được xử lý (nạp RAG / rà soát nhiệm vụ) chưa."""
+    if not eoffice_id:
+        return False
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT 1 FROM dhtn_vb_di_processed WHERE eoffice_id = ?",
+            (str(eoffice_id).strip(),),
+        ).fetchone()
+        return row is not None
+
+
+def mark_vb_di_processed(
+    eoffice_id: str,
+    so_ky_hieu: str = "",
+    ngay_tao: str = "",
+    the_loai: str = "",
+    status: str = "OK",
+    rag_ingested: int = 0,
+    tasks_created: int = 0,
+) -> None:
+    """Checkpoint từng văn bản đi ngay khi xử lý xong để chống lặp và phục hồi khi gián đoạn."""
+    with get_db_connection() as conn:
+        conn.execute("""
+            INSERT INTO dhtn_vb_di_processed (
+                eoffice_id, so_ky_hieu, ngay_tao, the_loai, status, rag_ingested, tasks_created, processed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+            ON CONFLICT(eoffice_id) DO UPDATE SET
+                status = excluded.status,
+                rag_ingested = MAX(dhtn_vb_di_processed.rag_ingested, excluded.rag_ingested),
+                tasks_created = MAX(dhtn_vb_di_processed.tasks_created, excluded.tasks_created),
+                processed_at = CURRENT_TIMESTAMP
+        """, (str(eoffice_id).strip(), so_ky_hieu, ngay_tao, the_loai, status, int(rag_ingested), int(tasks_created)))
 
 
 # Khởi tạo bảng ngay khi import module

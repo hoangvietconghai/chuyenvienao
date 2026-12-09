@@ -44,10 +44,11 @@ flowchart LR
 | **07:15** | T2 – T6 | **Khởi động hệ thống** (Task Scheduler Windows tự mở `start_zalo_bot.bat` và `Mo_Chrome_DHTN_AI.bat`) | Gửi tin Zalo cho đồng chí Việt: *"Máy trực đã sẵn sàng (Zalo Bot: OK, ĐHTN: Đang đăng nhập / Cần đăng nhập lại)"*. |
 | **07:30** | T2 – T6 | **Ca 1 — ĐHTN sáng:** Quét `Văn bản chờ xử lý` (`dhtn_scan_new.py --anchor --with-chart --read-pdf`) | Gửi **Bản tin sáng Zalo**: số VB mới, phân luồng đề xuất, các VB cần xin ý kiến/soạn `-CV/ĐU`. |
 | **08:00** | T2 – T6 | **Rà soát & Nhắc nhiệm vụ giao việc (`so_nhiem_vu`):** Kiểm tra toàn bộ nhiệm vụ đã giao cho các cơ quan qua `-CV/ĐU`, `-TB/ĐU`, `-KH/ĐU`, `-KL/ĐU`; đối soát chéo xem đơn vị đã có văn bản trả lời chưa | Tự gửi tin nhắn Zalo Bot nhắc các cơ quan có nhiệm vụ **còn 48h / 24h đến hạn**; báo riêng đồng chí Việt danh sách nhiệm vụ **quá hạn** (kèm đề xuất soạn Công văn đôn đốc). |
-| **10:00** | T2 – T6 *(riêng Thứ Năm kèm nhắc BC tuần)* | **Ca 2 — ĐHTN giữa sáng** + **Nhắc Báo cáo tuần đợt 1 (10:00 Thứ Năm)** / **Báo cáo tháng đợt 1 (10:00 ngày 18)** | Gửi tin Zalo Bot nhắc đợt 1 tới các đầu mối chưa nộp báo cáo tuần/tháng; báo gọn danh sách đã gửi nhắc và các VB ĐHTN phát sinh (nếu có). |
-| **14:00** | Thứ Năm (Tuần) / Ngày 20 (Tháng) | **Nhắc Báo cáo đợt 2 (14:00):** Kiểm tra lại thư mục `bao_cao_thu_thap/`, gửi nhắc lần 2 cho các đầu mối vẫn chưa nộp | Ghi log `lich_su_nhac_viec`; nếu **Báo cáo UBND xã** chưa nộp thì cảnh báo riêng đồng chí Việt để đôn đốc kịp trước 15:00. |
+| **10:00** | T2 – T6 *(riêng Thứ Sáu kèm nhắc BC tuần)* | **Ca 2 — ĐHTN giữa sáng** + **Nhắc Báo cáo tuần đợt 1 (10:00 Thứ Sáu)** / **Báo cáo tháng đợt 1 (10:00 ngày 18)** | Gửi tin Zalo Bot nhắc đợt 1 tới các đầu mối chưa nộp báo cáo tuần/tháng; báo gọn danh sách đã gửi nhắc và các VB ĐHTN phát sinh (nếu có). |
+| **Mỗi 1 giờ** | T2 – T6 (08:00–17:00) | **Đồng bộ `Theo dõi văn bản đi` (`dhtn_sync_vb_di.py`):** Dùng **Mốc kép (Dual Watermark)** lùi đệm 1 ngày để lấy VB Đảng uỷ mới ban hành → nạp kho RAG + tự bóc tách Công văn giao việc vào `so_nhiem_vu` + đối soát đóng nhiệm vụ cũ | Tự chạy bù an toàn nếu gián đoạn nhiều ngày/1 tuần; gửi thông báo gọn qua Zalo cho đồng chí Việt khi ghi nhận nhiệm vụ mới hoặc phát hiện VB đầu ra đóng nhiệm vụ cũ. |
+| **14:00** | Thứ Sáu (Tuần) / Ngày 20 (Tháng) | **Nhắc Báo cáo đợt 2 (14:00):** Kiểm tra lại thư mục `bao_cao_thu_thap/`, gửi nhắc lần 2 cho các đầu mối vẫn chưa nộp | Ghi log `lich_su_nhac_viec`; nếu **Báo cáo UBND xã** chưa nộp thì cảnh báo riêng đồng chí Việt để đôn đốc kịp trước 15:00. |
 | **14:30** | T2 – T6 | **Ca 3 — ĐHTN đầu chiều & Đối soát nhiệm vụ:** Xử lý VB đến buổi chiều, đối soát chéo Văn bản đi (`xu-ly-van-ban-di`) và cập nhật trạng thái các nhiệm vụ giao việc đã có kết quả | Đề xuất `[✔ Hoàn thành]` VB đã có đầu ra; tự đóng trạng thái nhiệm vụ đã nộp đủ sản phẩm; gửi dự thảo `-CV/ĐU` mới nếu có. |
-| **15:00** | Thứ Năm (Tuần) / Ngày 20 (Tháng) | **Tự động tổng hợp Báo cáo (15:00):** Đọc toàn bộ file đã thu thập, chạy skill `bao-cao` / `bao-cao-thang`, hậu kiểm `doc_linter.py` | Xuất tệp `.docx` chuẩn `05-HD/VPTW` vào `van_ban_du_thao/` và **gửi trực tiếp qua Zalo cho đồng chí Việt** (kèm bảng đầu mối đã nộp/thiếu + điểm cần lưu ý). |
+| **15:00** | Thứ Sáu (Tuần) / Ngày 20 (Tháng) | **Tự động tổng hợp Báo cáo (15:00):** Đọc toàn bộ file đã thu thập, chạy skill `bao-cao` / `bao-cao-thang`, hậu kiểm `doc_linter.py` | Xuất tệp `.docx` chuẩn `05-HD/VPTW` vào `van_ban_du_thao/` và **gửi trực tiếp qua Zalo cho đồng chí Việt** (kèm bảng đầu mối đã nộp/thiếu + điểm cần lưu ý). |
 | **16:30** | T2 – T6 | **Tổng kết cuối ngày:** Rà soát đầu việc còn treo trên `so_nhiem_vu` và ĐHTN | Gửi **Bản tin cuối ngày Zalo** (gọn 5–10 dòng) trước khi hết giờ hành chính. |
 
 ---
@@ -67,7 +68,7 @@ flowchart LR
        "chat_id": "ZALO_CHAT_ID",
        "bat_buoc": true,
        "ky_bao_cao": ["tuan", "thang"],
-       "han_nop_tuan": "Thu 5 14:30",
+       "han_nop_tuan": "Thu 6 14:30",
        "han_nop_thang": "Ngay 20 14:30",
        "mau_nhac_bc_dot_1": "Kính gửi {ten_don_vi}, Văn phòng Đảng uỷ xã kính đề nghị đơn vị gửi Báo cáo {ky} trước {han} để kịp tổng hợp lúc 15:00 báo cáo Thường trực Đảng uỷ. Trân trọng!",
        "mau_nhac_bc_dot_2": "Kính nhắc {ten_don_vi}: Hiện đã 14:00, Văn phòng Đảng uỷ chưa nhận được Báo cáo {ky}. Đề nghị đơn vị gửi trực tiếp file (.docx/.pdf) tại khung chat này trước 15:00. Trân trọng!",
@@ -94,7 +95,7 @@ flowchart LR
      2. Tự động lưu vào đúng thư mục kỳ: `data/bao_cao_thu_thap/2026/tuan_50/UBND_xa_BC_tuan50.docx`.
      3. Cập nhật trạng thái đầu mối → `DA_NOP` và tự động nhắn xác nhận: *"✅ Văn phòng Đảng uỷ đã tiếp nhận tệp `...` của Uỷ ban nhân dân xã cho kỳ Tuần 50."*
 2. **Kích hoạt tự động tổng hợp lúc 15:00 & gửi Zalo cho đồng chí Việt:**
-   - Đúng **15:00 Thứ Năm** (Báo cáo tuần) hoặc **15:00 ngày 20** (Báo cáo tháng):
+   - Đúng **15:00 Thứ Sáu** (Báo cáo tuần) hoặc **15:00 ngày 20** (Báo cáo tháng):
      1. Kiểm tra chốt chặn: **Có Báo cáo UBND xã chưa?** (Nếu vẫn thiếu lúc 15:00 → dừng tổng hợp và nhắn khẩn cho đồng chí Việt; không tự bịa số liệu UBND xã).
      2. Đọc toàn bộ tệp trong thư mục kỳ bằng `scripts/doc_reader.py`.
      3. Đối soát số liệu gốc, số liệu luỹ kế kỳ trước và chỉ tiêu chính thức tại [references/tong_quan_xa_cong_hai.md](references/tong_quan_xa_cong_hai.md) + kho Hybrid RAG.
@@ -144,7 +145,7 @@ Tuân thủ tuyệt đối skill [xu-ly-van-ban-den](.agents/skills/xu-ly-van-ba
 | 1 | `data/dau_moi_bao_cao.json` | Tạo mới | Sổ danh bạ đầu mối (`chat_id`, đơn vị, cờ `bat_buoc`, hạn nộp, mẫu tin nhắc chuẩn). |
 | 2 | `server/services/report_collector.py` | Tạo mới | Quản lý kỳ báo cáo (`bao_cao_ky_theo_doi`) & **theo dõi nhiệm vụ giao việc (`so_nhiem_vu`)** trong SQLite; lưu & phân loại file `.docx`/`.pdf` nhận từ Zalo Bot; chống spam nhắc việc; gửi tin nhắc báo cáo (10:00, 14:00) & nhắc nhiệm vụ giao việc (08:00). |
 | 3 | `server/routers/zalo_webhook.py` | Nâng cấp | Bổ sung luồng `/dangky`, tự động nhận diện file báo cáo/kết quả nhiệm vụ gửi vào Bot (gọi `report_collector.py`), và các lệnh điều khiển Admin (`/quet_dhtn`, `/trang_thai_bc`, `/nhac_bc`, `/tong_hop_bc`, `/nhiem_vu`, `/giao_viec`). |
-| 4 | `scripts/dhtn_auto_job.py` | Tạo mới | Script điều phối ca quét ĐHTN định kỳ: kiểm tra phiên Chrome CDP `:9229`, gọi `dhtn_scan_new.py --anchor`, lưu trạng thái mốc đã quét, tự trích xuất nhiệm vụ giao việc mới vào `so_nhiem_vu`, cảnh báo hết phiên qua Zalo. |
+| 4 | `scripts/dhtn_sync_vb_di.py` | Tạo mới | Script đồng bộ `Theo dõi văn bản đi` định kỳ 1 tiếng/lần với **Mốc kép (Dual Watermark)** (`dhtn_sync_state` + `dhtn_vb_di_processed`), tự động chạy bù khi gián đoạn nhiều ngày/1 tuần, nạp RAG + tự trích xuất Công văn giao việc vào `so_nhiem_vu` + gợi ý đóng nhiệm vụ cũ. |
 | 5 | `scripts/start_may_truc.bat` | Tạo mới | Script khởi động 1 chạm khi mở máy buổi sáng (tự bật `Mo_Chrome_DHTN_AI.bat` + `run_zalo_bot.py` + nhắn Zalo báo máy trực sẵn sàng). |
 | 6 | Lịch Antigravity (`/automation`) | Thiết lập | Tạo các lịch chạy nền cố định: `07:30` (ĐHTN ca 1), `08:00` (nhắc nhiệm vụ giao việc), `10:00` (ĐHTN ca 2 + nhắc BC đợt 1), `14:00` (nhắc BC đợt 2), `14:30` (ĐHTN ca 3), `15:00` (tổng hợp BC gửi Zalo đồng chí Việt), `16:30` (tổng kết ngày). |
 
