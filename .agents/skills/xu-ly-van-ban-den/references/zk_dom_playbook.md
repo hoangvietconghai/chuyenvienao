@@ -56,10 +56,11 @@
 4. **Mở modal chi tiết, phân trang & đóng modal `Biểu đồ xử lý`:**
    - Nếu `scripts/dhtn_scan_new.py` gặp `MODAL_TIMEOUT`, kiểm tra lại giải mã UTF-8 và click `tr.children[8].querySelector('a.z-a') || tr.children[9].querySelector('a.z-a')`.
    - Khi chuyển trang (`.z-paging-next`), **bắt buộc polling `zk.Widget.$(paging).getActivePage()`** đến khi số trang thực sự tăng lên (không ngủ cứng rồi đọc ngay vì dễ lặp trang hoặc sót trang).
+   - Đóng modal `Thông tin chi tiết văn bản`: **bắt buộc bấm nút `✕` ở góc trên bên phải** (`.z-window-highlighted-close, .z-window-close`), **KHÔNG** bấm nút `✕ Đóng` ở góc dưới bên trái (thường bị lỗi không đóng được).
    - Đóng modal `Biểu đồ xử lý`: dùng `agent-browser --cdp 9229 press Escape` (vì `.z-window-close` không ổn định).
 5. **Bấm nút `Hoàn thành` an toàn:**
    - Trong DOM có nút ẩn `Hoàn thành phát hành` đứng trước nút `Hoàn thành` thật $\rightarrow$ lọc `offsetParent !== null && (textContent || '').replace(/\u00a0/g, ' ').trim() === 'Hoàn thành'` (dùng `TextDecoder` hoặc `\u00e0` để không lỗi UTF-8).
-   - Khi mở modal `Hoàn thành xử lý văn bản`, nếu bảng bên trong có **từ 2 luồng trở lên**, **bắt buộc tích checkbox "Chọn tất cả" ở Cột 1, hàng tiêu đề đầu tiên** trước khi nhập `Nội dung hoàn thành` vào `textarea` (`zk.Widget.$(ta).setValue(...)` + `fireOnChange()`) và bấm `Hoàn thành`.
+   - Khi mở modal `Hoàn thành xử lý văn bản`, nếu bảng bên trong có **từ 2 luồng trở lên**, **bắt buộc tích checkbox "Chọn tất cả" ở Cột 1, hàng tiêu đề đầu tiên**; **KHÔNG cần điền lý do vào `textarea`** (để trống), rồi bấm `Hoàn thành`.
    - Sau khi bấm gửi, chờ modal đóng hẳn (`openModals === 0`) và xác nhận `pw.getTotalSize()` giảm đúng `1`.
 6. **Pop-up `Chuyển văn bản` (`z-bandbox` chọn cá nhân):**
    - Ô `Ý kiến chuyển` (`textarea`) luôn có câu mặc định $\rightarrow$ **bắt buộc xoá sạch** trước khi nhập mới.

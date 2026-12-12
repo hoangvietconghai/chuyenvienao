@@ -83,14 +83,15 @@ def close_all_modals(ab: ABClient) -> None:
         # Thử Escape trước (đóng Biểu đồ xử lý ổn định hơn .z-window-close)
         ab.cmd("press Escape")
         time.sleep(0.5)
+        # Ưu tiên bấm nút X góc trên bên phải (.z-window-close / .z-window-highlighted-close) vì nút "Đóng" góc dưới trái hay bị lỗi
         _, res_out, _ = ab.eval("""(() => {
             const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
                 .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
             if (wins.length === 0) return '0';
             const wTop = wins[wins.length - 1];
-            const btnClose = Array.from(wTop.querySelectorAll('button'))
-                .find(b => b.offsetParent !== null && (b.textContent || '').replace(/\\u00a0/g, ' ').trim() === 'Đóng')
-                || wTop.querySelector('.z-window-highlighted-close, .z-window-close');
+            const btnClose = wTop.querySelector('.z-window-highlighted-close, .z-window-close')
+                || Array.from(wTop.querySelectorAll('button'))
+                    .find(b => b.offsetParent !== null && (b.textContent || '').replace(/\\u00a0/g, ' ').trim() === 'Đóng');
             if (btnClose) { btnClose.click(); return 'CLOSED_BTN'; }
             return 'NO_BTN';
         })()""")
