@@ -69,35 +69,89 @@ class ABClient:
             return out
 
 
-def close_all_modals(ab: ABClient) -> None:
-    """Đóng sạch tất cả modal đang mở (ưu tiên Escape cho Biểu đồ xử lý, sau đó nút Đóng)."""
-    for _ in range(5):
-        _, cnt_out, _ = ab.eval("""(() => {
-            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
-                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
-            return wins.length;
-        })()""")
-        cnt = ab.parse_out(cnt_out)
-        if not cnt or cnt == 0:
-            break
-        # Thử Escape trước (đóng Biểu đồ xử lý ổn định hơn .z-window-close)
-        ab.cmd("press Escape")
-        time.sleep(0.5)
-        # Ưu tiên bấm nút X góc trên bên phải (.z-window-close / .z-window-highlighted-close) vì nút "Đóng" góc dưới trái hay bị lỗi
-        _, res_out, _ = ab.eval("""(() => {
-            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
-                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
-            if (wins.length === 0) return '0';
+def count_open_modals(ab: ABClient) -> int:
+    """Đếm số modal ZK đang hiển thị (kèm kiểm tra .z-modal-mask)."""
+    _, out, _ = ab.eval("""(() => {
+        const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal, .z-window-overlapped'))
+            .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 50);
+        const masks = Array.from(document.querySelectorAll('.z-modal-mask'))
+            .filter(m => window.getComputedStyle(m).display !== 'none' && m.offsetHeight > 0);
+        return Math.max(wins.length, masks.length);
+    })()""")
+    val = ab.parse_out(out)
+    return int(val) if isinstance(val, int) else 0
+
+
+def close_all_modals(ab: ABClient, max_rounds: int = 6) -> bool:
+    """
+    Đóng sạch tất cả modal đang mở và xác nhận chắc chắn openModals == 0 & mask == 0.
+    Nguyên nhân lỗi cũ: nút X góc trên (.z-window-highlighted-close) là thẻ DIV của ZK,
+    gọi JS .click() KHÔNG kích hoạt đóng modal -> BẮT BUỘC dùng click thật qua CDP (#<id>).
+    Riêng modal 'Biểu đồ xử lý' ưu tiên nhấn Escape.
+    """
+    for _ in range(max_rounds):
+        before_cnt = count_open_modals(ab)
+        if before_cnt == 0:
+            return True
+
+        # Lấy thông tin modal trên cùng (tiêu đề, id nút X, id nút Đóng)
+        _, info_out, _ = ab.eval("""(() => {
+            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal, .z-window-overlapped'))
+                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 50);
+            if (wins.length === 0) return JSON.stringify({cnt: 0});
             const wTop = wins[wins.length - 1];
-            const btnClose = wTop.querySelector('.z-window-highlighted-close, .z-window-close')
-                || Array.from(wTop.querySelectorAll('button'))
-                    .find(b => b.offsetParent !== null && (b.textContent || '').replace(/\\u00a0/g, ' ').trim() === 'Đóng');
-            if (btnClose) { btnClose.click(); return 'CLOSED_BTN'; }
-            return 'NO_BTN';
+            const header = (wTop.querySelector('[class*="header"]')?.textContent || '').replace(/\\u00a0/g, ' ').trim();
+            const xBtn = wTop.querySelector('.z-window-highlighted-close, .z-window-modal-close, .z-window-close');
+            const dongBtn = Array.from(wTop.querySelectorAll('button'))
+                .find(b => b.offsetParent !== null && (b.textContent || '').replace(/\\u00a0/g, ' ').trim() === 'Đóng');
+            return JSON.stringify({
+                cnt: wins.length,
+                header,
+                xId: xBtn ? xBtn.id : '',
+                dongId: dongBtn ? dongBtn.id : ''
+            });
         })()""")
-        if res_out and ("0" == str(ab.parse_out(res_out))):
-            break
-        time.sleep(0.5)
+        info = ab.parse_out(info_out)
+        if not isinstance(info, dict) or info.get("cnt", 0) == 0:
+            # Nếu chỉ còn mask mồ côi, thử Escape
+            ab.cmd("press Escape")
+            time.sleep(0.6)
+            if count_open_modals(ab) == 0:
+                return True
+            continue
+
+        header_low = (info.get("header") or "").lower()
+        x_id = info.get("xId") or ""
+        dong_id = info.get("dongId") or ""
+
+        # 1. Biểu đồ xử lý: ưu tiên Escape trước
+        if "biểu đồ" in header_low or not x_id:
+            ab.cmd("press Escape")
+            time.sleep(0.7)
+            if count_open_modals(ab) < before_cnt:
+                continue
+
+        # 2. Modal chi tiết & các modal ZK khác: CLICK THẬT QUA CDP vào nút X góc trên bên phải
+        if x_id:
+            ab.cmd(f'click "#{x_id}"')
+            for _ in range(8):
+                time.sleep(0.4)
+                if count_open_modals(ab) < before_cnt:
+                    break
+            if count_open_modals(ab) < before_cnt:
+                continue
+
+        # 3. Fallback: click thật qua CDP vào nút "Đóng" hoặc nhấn Escape
+        if dong_id:
+            ab.cmd(f'click "#{dong_id}"')
+            time.sleep(0.8)
+            if count_open_modals(ab) < before_cnt:
+                continue
+
+        ab.cmd("press Escape")
+        time.sleep(0.8)
+
+    return count_open_modals(ab) == 0
 
 
 def wait_for_detail_modal(ab: ABClient, timeout_sec: float = 8.0) -> bool:
@@ -404,8 +458,17 @@ def scan_pending_docs(
                 row_info["detail"] = {"err": "MODAL_TIMEOUT"}
                 row_info["chart"] = {}
 
-            close_all_modals(ab)
+            closed_ok = close_all_modals(ab)
             results.append(row_info)
+            if not closed_ok:
+                print(
+                    f"[ERROR] Modal chi tiết văn bản {row_info['so_ky_hieu']} chưa đóng hẳn! "
+                    "Dừng quét ngay để tránh đọc nhầm dữ liệu văn bản cũ.",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                stop_scan = True
+                break
             time.sleep(random.uniform(min_delay, max_delay))
 
         if len(results) < limit and not stop_scan:

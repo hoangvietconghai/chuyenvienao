@@ -39,9 +39,9 @@ description: >-
 
 ### Bước 1: Xuất Sổ văn bản đi theo khoảng ngày
 1. Mở Sidebar: **`VĂN BẢN ĐI` >> `Theo dõi văn bản đi`**.
-   - **⚠️ Lưu ý DOM menu trùng lặp:** Trong DOM có 2 bản sao (`expand-sub-menu-name-text` và `collapse-sub-menu-name-text`); bắt buộc chọn phần tử `.expand-sub-menu-name-text` đang hiển thị để tránh bấm vào menu ẩn.
-2. **⚠️ Đổi Combobox Đơn vị:** Hệ thống mặc định mở `Văn phòng Đảng uỷ xã Công Hải`; phải chuyển sang **`Đảng uỷ Xã Công Hải`** để thấy toàn bộ `-CV/ĐU`, `-KH/ĐU`, `-BC/ĐU`, `-TB/ĐU`, `-NQ/ĐU`, `-QĐ/ĐU`, `-CTr/ĐU` (xuất thêm đơn vị Văn phòng nếu cần kiểm tra `-CV/VPĐU`, `-BC/VPĐU`). Khi so khớp chuỗi combobox bằng JS, bắt buộc dùng công thức chuẩn hoá có `.replace(/[đĐ]/g, 'd')` theo [zk_dom_playbook.md](../xu-ly-van-ban-den/references/zk_dom_playbook.md).
-3. Bấm **`Tìm kiếm nâng cao`**, đặt `Ngày tạo từ *` (tối thiểu bằng ngày nhận văn bản đến cũ nhất cần đối soát) và `Đến ngày *` $\rightarrow$ bấm **`Tìm kiếm`** $\rightarrow$ bấm **`Xuất báo cáo`** (ưu tiên click thật qua CDP `#<btnId>`) tải `Bao cao danh sach van ban.xls` (header tại Dòng 9, 11 cột).
+   - **⚠️ Lưu ý DOM menu trùng lặp & trạng thái Trang chủ:** Trong DOM có 2 bản sao (`expand-sub-menu-name-text` và `collapse-sub-menu-name-text`, mỗi loại 49 mục); ưu tiên chọn phần tử `.expand-sub-menu-name-text` đang hiển thị (`offsetParent !== null`), **nhưng bắt buộc có fallback sang phần tử `.expand-sub-menu-name-text` đầu tiên khớp tên** vì khi đang ở `Trang chủ` (`home.html?v=1`) toàn bộ sidebar đang ẩn (`offsetParent === null`).
+2. **⚠️ Đổi Combobox Đơn vị:** Hệ thống mặc định mở `Văn phòng Đảng uỷ xã Công Hải`; phải chuyển sang **`Đảng uỷ Xã Công Hải`** để thấy toàn bộ `-CV/ĐU`, `-KH/ĐU`, `-BC/ĐU`, `-TB/ĐU`, `-NQ/ĐU`, `-QĐ/ĐU`, `-CTr/ĐU` (xuất thêm đơn vị Văn phòng nếu cần kiểm tra `-CV/VPĐU`, `-BC/VPĐU`). Khi so khớp chuỗi combobox/nút/trạng thái bằng JS, bắt buộc dùng công thức chuẩn hoá có `.normalize('NFD')` và `.replace(/[đĐ]/g, 'd')` theo [zk_dom_playbook.md](../xu-ly-van-ban-den/references/zk_dom_playbook.md) (vì nhiều nhãn trên ĐHTN dùng Unicode tổ hợp NFD như `Đã ban hành`).
+3. Bấm **`Tìm kiếm nâng cao`**, đặt ô **`Từ ngày`** (placeholder `Từ ngày`, mặc định lùi 1 năm — chỉnh về tối thiểu ngày nhận văn bản đến cũ nhất cần đối soát) và **`Đến ngày`** $\rightarrow$ bấm **`Tìm kiếm`** $\rightarrow$ bấm **`Xuất báo cáo`** (ưu tiên click thật qua CDP `#<btnId>`) tải `Bao cao danh sach van ban.xls` (header tại Dòng 9, 11 cột).
 4. **Kiểm tra tệp vừa tải (chống dùng nhầm file cũ):** Sau khi bấm `Xuất báo cáo`, bắt buộc kiểm tra `LastWriteTime` của tệp `.xls` trong `Downloads` (hoặc thư mục tải của profile Chrome CDP) để chắc chắn là tệp mới nhất. Nếu trình duyệt CDP không tải được vào `Downloads`, bổ sung đối soát với kho `data/chuyen_vien_ao.db` (`so_van_ban`) hoặc đọc trực tiếp các trang mới nhất của bảng `Theo dõi văn bản đi`.
 
 ### Bước 2: Lọc 3 tầng chống nhiễu & chống lệch trích yếu
@@ -60,7 +60,7 @@ Vì trích yếu văn bản đi thường rút gọn hoặc đổi trật tự t
 
 ### 1. Pipeline End-to-End từ tệp `.docx` lên Form `Dự thảo của tôi`
 1. **Xác định file `.docx` nguồn** vừa xuất từ `scripts/export_docx.py` tại `van_ban_du_thao/[Năm]/[Thư_mục]/` (`Cong_van/`, `Ke_hoach/`, `Bao_cao/`, `To_trinh/`, `Thong_bao/`, `Ket_luan/`, `Nghi_quyet/`, `Quyet_dinh/`, `Chuong_trinh/`, `Quy_che/`, `De_an/`...).
-2. Vào **`VĂN BẢN ĐI >> Dự thảo của tôi`**, bấm nút **`+` (`Thêm mới`, `div[title*="Thêm"]`)**.
+2. Vào **`VĂN BẢN ĐI >> Dự thảo của tôi`**, bấm nút **`+` (`Thêm mới`, `div.faToolbarButton.fa-plus.z-toolbarbutton[title*="Thêm"]`)** — **⚠️ BẮT BUỘC dùng click thật qua CDP** (`agent-browser --cdp 9229 click "#<id>"`, vì gọi JS `.click()` trên `z-toolbarbutton` không mở được form).
 3. Tải tệp lên ô **`File dự thảo *`** (`agent-browser --cdp 9229 upload "<selector_input_file>" "<đường_dẫn_tuyệt_đối>"`, chờ 3–5 giây).
 4. Điền đồng bộ từ JSON đã xuất:
    - `Trích yếu nội dung văn bản *`: lấy từ `data["trich_yeu"]` (công văn không có `"V/v"`).
@@ -68,7 +68,7 @@ Vì trích yếu văn bản đi thường rút gọn hoặc đổi trật tự t
    - `Thể loại văn bản *`: khớp đúng `data["doc_type"]` (`CV` $\rightarrow$ `Công văn`, `KH` $\rightarrow$ `Kế hoạch`, `BC` $\rightarrow$ `Báo cáo`, `CTr` $\rightarrow$ `Chương trình`...).
 
 ### 2. Thiết lập luồng "Người xử lý tiếp theo" (Phân biệt 2 chức danh của đ/c Ngô Hoàng Việt)
-*(Kỹ thuật thao tác `z-bandbox` và dropdown `Hành động` xem [zk_dom_playbook.md](../xu-ly-van-ban-den/references/zk_dom_playbook.md) mục 8)*:
+*(Kỹ thuật thao tác `z-bandbox` và dropdown `Hành động` xem [zk_dom_playbook.md](../xu-ly-van-ban-den/references/zk_dom_playbook.md) mục 8 — **Lưu ý thực tế:** khi mở rỗng `z-bandbox` sẽ hiện 5 dòng tên ngắn của 5 lãnh đạo; combobox `Hành động` (`Phê duyệt` / `Ký duyệt`) **chỉ được render trên DOM sau khi đã chọn người xử lý** trong `z-bandbox`)*:
 
 - **Luồng 1 cấp — Văn bản của Văn phòng Đảng uỷ (`-CV/VPĐU`, `-BC/VPĐU`, `-TTr/VPĐU`...):**
   + Chọn **`Ngô Hoàng Việt`** $\rightarrow$ Chức danh **`Phó Chánh văn phòng - Văn phòng Đảng uỷ xã Công Hải - Đảng uỷ Xã Công Hải - Tỉnh uỷ Khánh Hoà`** $\rightarrow$ Hành động = **`Ký duyệt`**.

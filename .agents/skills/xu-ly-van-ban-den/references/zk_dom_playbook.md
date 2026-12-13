@@ -22,11 +22,11 @@
   + `td[22]`: Ý kiến chuyển *(dùng chung cả đợt chuyển — không dùng để đoán vai trò cá nhân)*
   + `td[23]` / `td[24]`: **File văn bản** (`*_dadongdau.pdf`)
 
-### 1.2. Modal "Thông tin chi tiết văn bản" (Split-View 50/50)
-- **Nửa phải:** Trình xem `PDF.js` nhúng toàn văn file đã đóng dấu.
-- **Nửa trái (9 Accordion Panels với VB đến / 12 Accordion Panels với VB đi):**
+### 1.2. Modal "Thông tin chi tiết văn bản" / "Xem thông tin chi tiết" (Split-View 50/50)
+- **Nửa phải:** Trình xem `PDF.js` nhúng trực tiếp trong DOM modal (không dùng `<iframe>`) hiển thị toàn văn file đã đóng dấu.
+- **Nửa trái (9 Accordion Panels với VB đến / 7–12 Accordion Panels với VB đi):**
   + *VB đến:* Thông tin chi tiết; File đính kèm (3 lớp: chính `*_dadongdau.pdf`, biểu mẫu `*.docx`, tài liệu liên quan); Danh sách đã gửi đi (4 tab); Danh sách người gửi đến; **`Danh sách nhiệm vụ đơn vị (X)`**; Thuộc hồ sơ; Sao gửi; Lịch sử chỉnh sửa; `Dự thảo (X)`.
-  + *VB đi:* Thông tin trình ký; Danh sách ký duyệt; Cho ý kiến; Trình duyệt; Yêu cầu bổ sung; Người nhận; Đơn vị nhận; Nhóm nhận; Nhóm đơn vị liên thông; Đơn vị liên thông; Sao gửi; Lịch sử chỉnh sửa.
+  + *VB đi (tiêu đề modal `Xem thông tin chi tiết`):* 7 panel luôn hiển thị (`Thông tin trình ký`, `Danh sách ký duyệt`, `Danh sách cho ý kiến`, `Danh sách trình duyệt`, `Yêu cầu bổ sung thông tin`, `Sao gửi văn bản`, `Lịch sử chỉnh sửa văn bản`); 5 panel bổ sung (`Người nhận`, `Đơn vị nhận`, `Nhóm nhận`, `Nhóm đơn vị liên thông`, `Đơn vị liên thông`) chỉ hiện khi văn bản có phát hành/liên thông.
 - **Thanh tác vụ đáy VB đến (17 nút):** Hàng trên 12 nút phụ trợ (`Đóng`, `Gán tag`, `Tạo lịch họp`, `Tạo nhiệm vụ đơn vị`, `Xem luân chuyển`, `Biểu đồ xử lý`, `Trả lại`...); Hàng dưới 5 nút chính (`✔ Hoàn thành`, `⚙ Nhập ý kiến chỉ đạo`, `📋 Tạo phiếu trình`, `📝 Tạo dự thảo`, `➤ Chuyển văn bản` màu đỏ thẫm).
 
 ### 1.3. Dropdown 7 Đơn vị trong "Theo dõi văn bản đến/đi đơn vị"
@@ -56,8 +56,8 @@
 4. **Mở modal chi tiết, phân trang & đóng modal `Biểu đồ xử lý`:**
    - Nếu `scripts/dhtn_scan_new.py` gặp `MODAL_TIMEOUT`, kiểm tra lại giải mã UTF-8 và click `tr.children[8].querySelector('a.z-a') || tr.children[9].querySelector('a.z-a')`.
    - Khi chuyển trang (`.z-paging-next`), **bắt buộc polling `zk.Widget.$(paging).getActivePage()`** đến khi số trang thực sự tăng lên (không ngủ cứng rồi đọc ngay vì dễ lặp trang hoặc sót trang).
-   - Đóng modal `Thông tin chi tiết văn bản`: **bắt buộc bấm nút `✕` ở góc trên bên phải** (`.z-window-highlighted-close, .z-window-close`), **KHÔNG** bấm nút `✕ Đóng` ở góc dưới bên trái (thường bị lỗi không đóng được).
-   - Đóng modal `Biểu đồ xử lý`: dùng `agent-browser --cdp 9229 press Escape` (vì `.z-window-close` không ổn định).
+   - **Đóng modal `Thông tin chi tiết văn bản` (CHỐT CHẶN CHỐNG LỖI CHỒNG MODAL):** Nút `✕` ở góc trên bên phải (`.z-window-highlighted-close`) là thẻ `DIV` của ZK — **gọi JS `.click()` hoặc nhấn `Escape` KHÔNG đóng được modal!** **BẮT BUỘC dùng click thật qua CDP** (`agent-browser --cdp 9229 click "#<close_id>"`), **KHÔNG** dùng nút `✕ Đóng` ở góc dưới bên trái. Sau khi click, **BẮT BUỘC kiểm tra xác nhận `openModals === 0` và `.z-modal-mask === 0`** trước khi bấm mở văn bản tiếp theo (nếu chưa đóng hẳn thì dừng lại, tuyệt đối không chạy tiếp để tránh đọc nhầm modal cũ).
+   - Đóng modal `Biểu đồ xử lý`: dùng `agent-browser --cdp 9229 press Escape` (vì `.z-window-close` không ổn định), sau đó kiểm tra số lượng modal đã giảm xuống trước khi đóng modal chi tiết bên dưới.
 5. **Bấm nút `Hoàn thành` an toàn:**
    - Trong DOM có nút ẩn `Hoàn thành phát hành` đứng trước nút `Hoàn thành` thật $\rightarrow$ lọc `offsetParent !== null && (textContent || '').replace(/\u00a0/g, ' ').trim() === 'Hoàn thành'` (dùng `TextDecoder` hoặc `\u00e0` để không lỗi UTF-8).
    - Khi mở modal `Hoàn thành xử lý văn bản`, nếu bảng bên trong có **từ 2 luồng trở lên**, **bắt buộc tích checkbox "Chọn tất cả" ở Cột 1, hàng tiêu đề đầu tiên**; **KHÔNG cần điền lý do vào `textarea`** (để trống), rồi bấm `Hoàn thành`.
@@ -74,8 +74,9 @@
      // Tìm child khớp label sau khi bỏ \u00a0 và dấu, rồi gọi child.$n().click();
      ```
    - Đặt `Ngày tạo từ`: tìm `input.z-datebox-inp`, gọi `zk.Widget.$(inp.closest('.z-datebox')).setValue(new Date(yyyy, mm - 1, dd))` + `fireOnChange()`, sau đó bấm `Tìm kiếm`.
-8. **Dropdown `Hành động` & `z-bandbox` trên Form `Dự thảo của tôi` (VB đi):**
-   - Mở danh sách 5 lãnh đạo: để trống ô `---- Chọn người xử lý ----` (`z-bandbox`), gọi `bb.fire('onOpen', {open: true, value: ''})` $\rightarrow$ chờ 1 giây $\rightarrow$ `bb.open()`, đọc text qua `textContent` (không dùng `innerText`).
+8. **Form `Dự thảo của tôi` — Nút `+`, `z-bandbox` & Dropdown `Hành động` (VB đi):**
+   - Nút **`+` (`Thêm mới`)** trên `Dự thảo của tôi` là `div.faToolbarButton.fa-plus.z-toolbarbutton` $\rightarrow$ **bắt buộc click thật qua CDP** (`agent-browser --cdp 9229 click "#<id>"`), gọi JS `.click()` không mở được form.
+   - Mở danh sách 5 lãnh đạo: để trống ô `---- Chọn người xử lý ----` (`z-bandbox`), gọi `bb.fire('onOpen', {open: true, value: ''})` $\rightarrow$ chờ 1 giây $\rightarrow$ `bb.open()`, đọc text qua `textContent` (không dùng `innerText`). Lưu ý popup hiện 5 dòng tên ngắn; **combobox `Hành động` (`Phê duyệt` / `Ký duyệt`) chỉ xuất hiện sau khi đã chọn người xử lý**.
    - Chọn `Phê duyệt` / `Ký duyệt`: chuẩn hoá `.replace(/\u00a0/g, ' ')` khi so khớp; sau `item.click()` bắt buộc gọi kèm `w.fire('onSelect', {items: [c], reference: c})` để ZK đồng bộ máy chủ.
    - Chỉ bấm **`Chọn người ký theo luồng`** (thêm Dòng 2) **SAU KHI** Dòng 1 đã hiển thị đúng `Phê duyệt` (vì Dòng 1 sẽ khoá chỉ đọc ngay sau khi bấm).
 9. **Chuyển đổi tệp Excel xuất từ ĐHTN (`.xls` BIFF8 $\rightarrow$ `.xlsx`):**
