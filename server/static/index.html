@@ -1,0 +1,1079 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Công Hải Số — Chuyên viên ảo Văn phòng Đảng uỷ</title>
+  <meta name="description" content="Hệ thống Trợ lý AI Tham mưu Tổng hợp và Tự động hoá cấp uỷ — Đảng uỷ xã Công Hải, tỉnh Khánh Hoà (ChatCHS).">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https: blob:; connect-src 'self'; frame-ancestors 'none';">
+  <link rel="icon" type="image/png" href="/static/assets/icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css?v=2.3.0">
+</head>
+<body>
+  <div class="app-container">
+    <!-- ==================== TOPBAR HEADER CÔNG HẢI SỐ ==================== -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <!-- Nút đóng/mở Sidebar Lịch sử & Kỹ năng Đảng -->
+        <button class="btn-toggle-sidebar" id="btnToggleSidebar" title="Đóng/mở thanh bên Lịch sử & Kỹ năng Đảng" aria-label="Toggle Sidebar">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+        </button>
+        <img src="/static/assets/logo.png" alt="Công Hải Số Logo" class="brand-logo-img">
+        <div class="brand-info">
+          <div class="brand-title">
+            CÔNG HẢI SỐ
+            <span class="brand-badge">ChatCHS</span>
+          </div>
+          <div class="brand-subtitle">Văn phòng Đảng uỷ xã Công Hải</div>
+        </div>
+      </div>
+
+      <!-- TRẠNG THÁI HỆ THỐNG TRỰC TUYẾN -->
+      <div class="system-status-indicator" id="topbarSystemStatus" title="Trạng thái kết nối động cơ AI">
+        <span class="status-pulse-dot"></span>
+        <span class="status-model-name" id="topbarModelName">Gemini 3.5 Flash Lite</span>
+      </div>
+
+      <!-- ĐIỀU HƯỚNG QUẢN TRỊ ADMIN (CHỈ XUẤT HIỆN KHI ADMIN ĐĂNG NHẬP) -->
+      <div class="admin-switch-bar" id="adminSwitchBar" style="display: none;">
+        <button class="switch-pill active" id="btnSwitchChat" data-target="chat">
+          <span>💬 Trợ lý AI (ChatCHS)</span>
+        </button>
+        <button class="switch-pill" id="btnSwitchAdmin" data-target="admin">
+          <span>👑 Bảng Điều Hành Admin</span>
+        </button>
+      </div>
+
+      <div class="topbar-right">
+        <!-- Nút xem nhanh các file Word dự thảo gần đây -->
+        <button class="btn-chs-icon" id="btnQuickRecentDocs" title="Xem danh sách các file Word dự thảo gần đây">
+          <span style="font-size: 16px;">📁</span>
+        </button>
+
+        <!-- Nút chuyển đổi Theme Sáng / Tối bảo vệ mắt -->
+        <button class="btn-chs-icon" id="btnThemeToggle" title="Chuyển chế độ Sáng / Tối bảo vệ mắt">
+          <span id="themeToggleIcon">🌙</span>
+        </button>
+
+        <!-- Nút tạo cuộc trò chuyện mới -->
+        <button class="btn-chs-outline" id="btnNewChat" title="Bắt đầu phiên hội thoại mới">
+          <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+          <span>Chat mới</span>
+        </button>
+
+        <!-- Trạng thái Đăng nhập Cán bộ / Khách -->
+        <button class="btn-auth-card" id="btnAuthTrigger" title="Nhấn để đăng nhập hoặc xem thông tin cán bộ">
+          <div class="auth-user-avatar" id="authBadgeIcon">👤</div>
+          <div class="auth-user-info">
+            <span class="auth-greeting">Tài khoản</span>
+            <span class="auth-name" id="authBadgeName">Chế độ Khách</span>
+          </div>
+        </button>
+      </div>
+    </header>
+
+    <!-- ==================== THÂN ỨNG DỤNG ==================== -->
+    <div class="app-body">
+      <!-- ==================== SIDEBAR LỊCH SỬ HỘI THOẠI ==================== -->
+      <aside class="chat-sidebar" id="chatSidebar">
+        <div class="sidebar-header">
+          <button class="btn-sidebar-newchat" id="btnNewChatSidebar" title="Bắt đầu phiên hội thoại mới">
+            <svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+            <span>Cuộc trò chuyện mới</span>
+          </button>
+          <button class="btn-sidebar-close" id="btnCloseSidebarMobile" title="Đóng thanh bên">✕</button>
+        </div>
+
+        <!-- Thanh tìm kiếm phiên làm việc -->
+        <div class="sidebar-search-wrap">
+          <input type="text" id="inputSearchSessionsSidebar" class="sidebar-search-input" placeholder="🔍 Tìm kiếm lịch sử hội thoại...">
+        </div>
+
+        <!-- Khung cuộn Lịch sử hội thoại (Toàn bộ thanh bên) -->
+        <div class="sidebar-scroll-content">
+          <div class="sidebar-sessions-list" id="sidebarSessionsList">
+            <div class="sidebar-loading-item">Đang tải lịch sử...</div>
+          </div>
+        </div>
+
+        <!-- Footer Sidebar -->
+        <div class="sidebar-footer">
+          <div class="sidebar-footer-info">
+            <span class="version-tag">Phiên bản 2.2.0</span>
+            <span class="authority-tag">Công Hải 02 Cấp</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Backdrop cho Mobile -->
+      <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+      <!-- ====================================================================== -->
+      <!-- PHÂN HỆ 1: TRANG CHAT DUY NHẤT (CHATCHS) CHUẨN CÔNG HẢI SỐ              -->
+      <!-- ====================================================================== -->
+      <section class="main-view active" id="view-chat">
+        <div class="chat-container">
+          <!-- HÌNH NỀN TRỐNG ĐỒNG ĐÔNG SƠN CHÌM -->
+          <div class="trong-dong-watermark"></div>
+
+          <!-- VÙNG CUỘN TIN NHẮN -->
+          <main class="chat-scroll" id="chatScroll">
+            <!-- MÀN HÌNH CHÀO MỪNG CHATCHS -->
+            <section class="welcome-chs" id="welcome">
+              <div class="welcome-logo-wrap">
+                <img src="/static/assets/logo.png" alt="Công Hải Số Logo" class="welcome-logo-lg">
+              </div>
+              <h1 class="welcome-title-chs">ChatCHS</h1>
+              <h2 class="welcome-title-sub">Trợ lý AI Công Hải Số — Văn phòng Đảng uỷ</h2>
+              <div style="font-size: 14.5px; font-weight: 600; color: var(--primary-red); margin-bottom: 8px;">Xin chào, <span id="welcomeUserName">đồng chí</span></div>
+              <p class="welcome-desc">
+                Hệ thống Trợ lý AI Tham mưu Tổng hợp, Văn thư và Tự động hoá công tác Đảng — Hỗ trợ cán bộ cấp uỷ 24/7.
+              </p>
+
+              <!-- 4 THẺ GỢI Ý NGHIỆP VỤ -->
+              <div class="chs-suggestions-grid">
+                <div class="chs-card suggest" data-prompt="Tham mưu công văn giao việc từ văn bản chỉ đạo của Tỉnh uỷ Khánh Hoà">
+                  <div>
+                    <span class="chs-card-title">Tham mưu công văn giao việc</span>
+                    <span class="chs-card-desc">Bóc tách nhiệm vụ từ văn bản của Tỉnh uỷ gửi các cơ quan chuyên môn cấp xã</span>
+                  </div>
+                  <div class="chs-card-badge">📥</div>
+                </div>
+
+                <div class="chs-card suggest" data-prompt="Tổng hợp dự thảo báo cáo tuần từ báo cáo của UBND và các cơ quan chuyên môn">
+                  <div>
+                    <span class="chs-card-title">Tổng hợp báo cáo tuần</span>
+                    <span class="chs-card-desc">Gộp số liệu, rà soát kết quả các ngành và phương hướng tuần tới</span>
+                  </div>
+                  <div class="chs-card-badge">📊</div>
+                </div>
+
+                <div class="chs-card suggest" data-prompt="Soạn thông báo kết luận cuộc họp Thường trực Đảng uỷ xã Công Hải">
+                  <div>
+                    <span class="chs-card-title">Thông báo kết luận cuộc họp</span>
+                    <span class="chs-card-desc">Chuẩn hoá ý kiến chỉ đạo của Thường trực theo công thức giao việc 5 Rõ</span>
+                  </div>
+                  <div class="chs-card-badge">🏛️</div>
+                </div>
+
+                <div class="chs-card suggest" data-prompt="Thẩm định dự thảo kế hoạch của UBND xã theo thể thức và nội dung chuyên môn">
+                  <div>
+                    <span class="chs-card-title">Thẩm định dự thảo văn bản</span>
+                    <span class="chs-card-desc">Kiểm tra tính chuẩn mực của văn bản và đối soát các chỉ tiêu số liệu chuyên môn</span>
+                  </div>
+                  <div class="chs-card-badge">🔍</div>
+                </div>
+              </div>
+            </section>
+
+            <!-- DANH SÁCH TIN NHẮN (MESSAGE STREAM) -->
+            <div class="messages-stream" id="messages"></div>
+          </main>
+
+          <!-- KHUNG NHẬP LIỆU CỐ ĐỊNH Ở ĐÁY -->
+          <footer class="composer-fixed-wrap">
+            <div class="composer-card" id="composer">
+              <div class="attach-chips-box" id="attachList"></div>
+              <div class="composer-inner-row">
+                <button class="composer-btn-attach" id="btnAttach" title="Đính kèm tệp văn bản (Word, PDF, TXT)">
+                  <svg viewBox="0 0 24 24" width="22" height="22"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6z"/></svg>
+                </button>
+                <textarea id="input" class="composer-textarea" rows="1" placeholder="Đặt câu hỏi hoặc yêu cầu soạn thảo văn bản cho Trợ lý AI..."></textarea>
+                <button class="composer-btn-send" id="btnSend" title="Gửi tin nhắn (Enter)" disabled>
+                  <svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M3.4 20.4 21.85 12 3.4 3.6 3.39 10.2 16.5 12 3.39 13.8z"/></svg>
+                </button>
+              </div>
+              <input type="file" id="fileInput" multiple accept=".pdf,.docx,.doc,.txt,.md" hidden>
+            </div>
+            <div class="composer-footer-note">
+              Hệ thống Công Hải Số (ChatCHS) — Văn phòng Đảng uỷ xã Công Hải, tỉnh Khánh Hoà
+            </div>
+            <div class="drop-overlay" id="dropOverlay">Thả tệp vào đây để đính kèm vào phiên chat</div>
+          </footer>
+        </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- PHÂN HỆ 2: BẢNG ĐIỀU HÀNH ADMIN TOÀN DIỆN (CHỈ DÀNH CHO ADMIN)          -->
+      <!-- ====================================================================== -->
+      <section class="main-view" id="view-admin" style="display: none;">
+        <div class="admin-scroll">
+          <div class="admin-wrapper">
+            <!-- Header Bảng điều hành Admin -->
+            <div class="admin-header-box">
+              <div>
+                <h2 class="admin-title">👑 Trung Tâm Điều Hành Quản Trị Hệ Thống</h2>
+                <p class="admin-desc">Dành riêng cho Quản trị viên: Quản lý danh bạ cán bộ (CRUD), Động cơ AI, Sổ nhiệm vụ, Kho văn bản RAG và Máy chủ.</p>
+              </div>
+              <button class="btn-chs-outline" id="btnBackToChatFromAdmin">
+                <span>← Trở lại Trợ lý Chat</span>
+              </button>
+            </div>
+
+            <!-- MENU PHÂN HỆ CON (TABS) -->
+            <div class="admin-subtabs-row">
+              <button class="admin-subtab active" data-subtab="subtab-cadres">👥 Quản Lý Danh Bạ Cán Bộ</button>
+              <button class="admin-subtab" data-subtab="subtab-models">🤖 Quản Trị Mô Hình AI</button>
+              <button class="admin-subtab" data-subtab="subtab-logs">💬 Giám Sát Hội Thoại Hệ Thống</button>
+              <button class="admin-subtab" data-subtab="subtab-tasks">📋 Sổ Nhiệm Vụ</button>
+              <button class="admin-subtab" data-subtab="subtab-rag">📚 Kho Văn Bản RAG</button>
+              <button class="admin-subtab" data-subtab="subtab-server">🖥️ Sức Khoẻ VPS & Logs</button>
+            </div>
+
+            <!-- ==================== SUBTAB 1: DANH BẠ CÁN BỘ (CRUD) ==================== -->
+            <div class="admin-subcontent active" id="subtab-cadres">
+              <div class="admin-card-table">
+                <div class="table-header-bar">
+                  <div>
+                    <h3 style="font-size: 16px; font-weight: 700; color: var(--primary-red);">Danh Bạ Cán Bộ Có Quyền Đăng Nhập</h3>
+                    <p style="font-size: 12.5px; color: var(--text-muted);">Cán bộ có tên trong danh bạ mới có thể đăng nhập bằng Số điện thoại.</p>
+                  </div>
+                  <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                    <input type="text" id="inputSearchCadre" class="form-input-chs" style="width: 240px; padding: 7px 12px;" placeholder="Tìm theo tên hoặc số điện thoại...">
+                    <button class="btn-chs-outline" id="btnOpenSendZaloModal" style="background-color: #0284c7; color: white; border: none; display: inline-flex; align-items: center; gap: 6px; font-weight: 600;">
+                      <span>💬</span> <span id="btnSendZaloText">Gửi Tin Nhắn Zalo</span>
+                    </button>
+                    <button class="btn-chs-outline" id="btnOpenAddCadreModal" style="background-color: var(--primary-red); color: white; border: none;">➕ Thêm Cán Bộ</button>
+                  </div>
+                </div>
+
+                <table class="chs-table" id="cadresTable">
+                  <thead>
+                    <tr>
+                      <th width="40" style="text-align: center;">
+                        <input type="checkbox" id="chkSelectAllCadres" title="Chọn tất cả cán bộ">
+                      </th>
+                      <th width="50">STT</th>
+                      <th>Họ và Tên</th>
+                      <th width="130">Số Điện Thoại</th>
+                      <th>Chức Vụ</th>
+                      <th>Cơ Quan / Đơn Vị</th>
+                      <th width="130">Trạng Thái Zalo</th>
+                      <th width="100">Vai Trò</th>
+                      <th width="200" style="text-align: center;">Thao Tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="cadresTableBody">
+                    <tr><td colspan="9" style="text-align: center; padding: 20px;">Đang tải danh bạ cán bộ...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ==================== SUBTAB 2: QUẢN TRỊ MÔ HÌNH AI ==================== -->
+            <div class="admin-subcontent" id="subtab-models">
+              <div class="ai-models-grid" id="adminAiModelsGrid">
+                <div class="ai-engine-card active" id="cardModelGemini">
+                  <span style="font-size: 11px; font-weight: 700; color: var(--primary-red); background: var(--red-100); padding: 3px 8px; border-radius: 4px;">ĐỘNG CƠ CHÍNH</span>
+                  <h4 style="font-size: 17px; font-weight: 800; margin: 8px 0 4px 0;">Google Gemini 3.5 Flash Lite</h4>
+                  <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">Tốc độ siêu tốc, cửa sổ ngữ cảnh 1 triệu tokens, miễn phí 500 yêu cầu/ngày. Tối ưu xuất sắc cho soạn thảo và thẩm định văn bản.</p>
+                  <div style="margin-top: 12px; font-size: 12px; color: #16a34a; font-weight: 600;">● Đang hoạt động (200 OK)</div>
+                </div>
+
+                <div class="ai-engine-card" id="cardModelDeepseek">
+                  <span style="font-size: 11px; font-weight: 700; color: #0284c7; background: #e0f2fe; padding: 3px 8px; border-radius: 4px;">ĐỘNG CƠ DỰ PHÒNG</span>
+                  <h4 style="font-size: 17px; font-weight: 800; margin: 8px 0 4px 0;">DeepSeek-V3 Cloud (671B)</h4>
+                  <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">Mô hình suy luận lớn 671 tỷ tham số. Tự động kích hoạt dự phòng khi Gemini quá tải hoặc mạng gián đoạn.</p>
+                  <div style="margin-top: 12px; font-size: 12px; color: #0284c7; font-weight: 600;">● Dự phòng tự động (Failover)</div>
+                </div>
+
+                <div class="ai-engine-card" id="cardModelOllama">
+                  <span style="font-size: 11px; font-weight: 700; color: #7c3aed; background: #ede9fe; padding: 3px 8px; border-radius: 4px;">OFFLINE NỘI BỘ</span>
+                  <h4 style="font-size: 17px; font-weight: 800; margin: 8px 0 4px 0;">Ollama Local (Qwen 2.5 / DeepSeek-R1)</h4>
+                  <p style="font-size: 13px; color: var(--text-muted); line-height: 1.5;">Chạy trực tiếp trên máy chủ cơ quan, bảo mật 100% tài liệu nội bộ khi mất Internet.</p>
+                  <div style="margin-top: 12px; font-size: 12px; color: var(--text-muted);" id="ollamaIndicator">○ Chế độ dự phòng Offline</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==================== SUBTAB 3: NHẬT KÝ HỘI THOẠI ==================== -->
+            <div class="admin-subcontent" id="subtab-logs">
+              <div class="admin-card-table">
+                <div class="table-header-bar">
+                  <div>
+                    <h3 style="font-size: 16px; font-weight: 700; color: var(--primary-red);">Giám Sát Phiên Làm Việc & Luồng Hội Thoại Cán Bộ</h3>
+                    <p style="font-size: 12.5px; color: var(--text-muted); margin-top: 2px;">Gom cụm theo phiên làm việc (Session-Centric). Bấm vào từng phiên để xem trọn vẹn mạch hội thoại.</p>
+                  </div>
+                  <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <select id="filterSessionChannel" class="form-input-chs" style="width: 140px; padding: 7px 10px;">
+                      <option value="">Tất cả kênh</option>
+                      <option value="zalo">💬 Zalo Bot</option>
+                      <option value="web">🌐 Cổng Web</option>
+                    </select>
+                    <input type="text" id="inputSearchChatLogs" class="form-input-chs" style="width: 240px; padding: 7px 12px;" placeholder="Tìm theo cán bộ, SĐT hoặc nội dung...">
+                    <button class="btn-chs-outline" id="btnSearchChatLogs">🔍 Tìm kiếm</button>
+                    <button class="btn-chs-outline" id="btnRefreshSessions">🔄 Làm mới</button>
+                  </div>
+                </div>
+
+                <!-- Bảng danh sách phiên làm việc -->
+                <table class="chs-table" id="sessionsTable">
+                  <thead>
+                    <tr>
+                      <th width="140">Kênh & Trạng Thái</th>
+                      <th width="180">Cán Bộ / Đơn Vị</th>
+                      <th>Tóm Tắt Mạch Trao Đổi</th>
+                      <th width="110" style="text-align: center;">Số Lượt Tin</th>
+                      <th width="140">Thời Gian Gần Nhất</th>
+                      <th width="90" style="text-align: center;">Thao Tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="chatLogsTableBody">
+                    <tr><td colspan="6" style="text-align: center; padding: 25px;">Đang tải danh sách phiên làm việc...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- ==================== SUBTAB 4: SỔ NHIỆM VỤ (LINEAR / NOTION MINIMALIST) ==================== -->
+            <div class="admin-subcontent" id="subtab-tasks">
+              <div class="admin-card-table">
+                <!-- TOOLBAR TIÊU ĐỀ & ĐIỀU KHIỂN NHANH -->
+                <div class="table-header-bar tasks-header-bar">
+                  <div class="tasks-title-group">
+                    <h3 class="tasks-heading">📋 Sổ Theo Dõi Nhiệm Vụ Giao Việc</h3>
+                    <p class="tasks-subheading">Bóc tách nhiệm vụ giao việc 5 Rõ từ văn bản chỉ đạo của Tỉnh uỷ và Đảng uỷ xã.</p>
+                  </div>
+                  <div class="tasks-actions-group">
+                    <!-- Ô tìm kiếm tức thì Live Search -->
+                    <div class="tasks-search-wrap">
+                      <span class="search-icon">🔍</span>
+                      <input type="text" id="inputSearchTasks" class="tasks-search-input" placeholder="Tìm theo nội dung, số hiệu, đơn vị...">
+                      <button type="button" class="btn-clear-search" id="btnClearTaskSearch" style="display: none;">✕</button>
+                    </div>
+
+                    <!-- Lọc theo cơ quan chủ trì -->
+                    <select id="filterTaskUnit" class="tasks-select-filter" title="Lọc theo đơn vị phụ trách">
+                      <option value="">Tất cả đơn vị</option>
+                      <option value="UBND xã">UBND xã</option>
+                      <option value="Văn phòng Đảng uỷ">Văn phòng Đảng uỷ</option>
+                      <option value="Ban Xây dựng Đảng">Ban Xây dựng Đảng</option>
+                      <option value="UBKT Đảng uỷ">UBKT Đảng uỷ</option>
+                      <option value="MTTQ & Đoàn thể">MTTQ & Đoàn thể</option>
+                    </select>
+
+                    <!-- Bộ chuyển đổi Dạng Bảng vs Kanban (Segmented Control) -->
+                    <div class="rag-view-switcher" id="tasksViewSwitcher">
+                      <button type="button" class="rag-view-btn active" id="btnTaskViewTable" title="Chế độ danh sách tinh gọn">📋 Danh Sách</button>
+                      <button type="button" class="rag-view-btn" id="btnTaskViewKanban" title="Chế độ bảng Kanban trực quan">📌 Kanban</button>
+                    </div>
+
+                    <button class="btn-chs-outline btn-refresh-compact" id="btnRefreshTasks" title="Tải lại danh sách nhiệm vụ">🔄</button>
+                  </div>
+                </div>
+
+                <!-- THANH FILTER TABS PHẲNG TÍCH HỢP CON SỐ ĐẾM (LINEAR STYLE) -->
+                <div class="task-tabs-row" id="taskStatusTabs">
+                  <button type="button" class="task-tab-btn active" data-status="">
+                    <span>Tất cả</span>
+                    <span class="task-tab-count" id="statTasksTotal">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-status="Chưa thực hiện">
+                    <span class="status-dot dot-pending"></span>
+                    <span>Chưa làm</span>
+                    <span class="task-tab-count" id="statTasksPending">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-status="Đang thực hiện">
+                    <span class="status-dot dot-inprogress"></span>
+                    <span>Đang làm</span>
+                    <span class="task-tab-count" id="statTasksInprogress">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-status="Hoàn thành">
+                    <span class="status-dot dot-completed"></span>
+                    <span>Đã xong</span>
+                    <span class="task-tab-count" id="statTasksCompleted">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-status="Chuyển tiếp tháng sau">
+                    <span class="status-dot dot-rescheduled"></span>
+                    <span>Chuyển tiếp</span>
+                    <span class="task-tab-count" id="statTasksRescheduled">0</span>
+                  </button>
+                </div>
+
+                <!-- VIEW 1: BẢNG DANH SÁCH TINH GỌN 4 CỘT (NOTION / LINEAR STYLE) -->
+                <div id="tasksTableView" class="tasks-table-container">
+                  <table class="chs-table tasks-clean-table" id="tasksTable">
+                    <thead>
+                      <tr>
+                        <th width="46" style="text-align: center;" title="Đánh dấu hoàn thành nhanh">✓</th>
+                        <th>Nhiệm Vụ & Căn Cứ Chỉ Đạo</th>
+                        <th width="180">Đơn Vị Chủ Trì</th>
+                        <th width="140">Hạn Chót</th>
+                        <th width="140" style="text-align: right;">Trạng Thái</th>
+                      </tr>
+                    </thead>
+                    <tbody id="tasksTableBody">
+                      <tr><td colspan="5" class="loading-td">Đang tải sổ nhiệm vụ...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- VIEW 2: BẢNG KANBAN TỐI GIẢN (MINIMAL FLAT KANBAN) -->
+                <div id="tasksKanbanView" class="tasks-kanban-container" style="display: none;">
+                  <div class="kanban-board-grid">
+                    <div class="kanban-col col-pending">
+                      <div class="kanban-col-header">
+                        <div class="col-title-wrap">
+                          <span class="status-dot dot-pending"></span>
+                          <span>Chưa thực hiện</span>
+                        </div>
+                        <span class="kanban-col-count" id="countKanbanPending">0</span>
+                      </div>
+                      <div class="kanban-cards-wrap" id="kanbanPendingWrap"></div>
+                    </div>
+
+                    <div class="kanban-col col-inprogress">
+                      <div class="kanban-col-header">
+                        <div class="col-title-wrap">
+                          <span class="status-dot dot-inprogress"></span>
+                          <span>Đang thực hiện</span>
+                        </div>
+                        <span class="kanban-col-count" id="countKanbanInprogress">0</span>
+                      </div>
+                      <div class="kanban-cards-wrap" id="kanbanInprogressWrap"></div>
+                    </div>
+
+                    <div class="kanban-col col-completed">
+                      <div class="kanban-col-header">
+                        <div class="col-title-wrap">
+                          <span class="status-dot dot-completed"></span>
+                          <span>Hoàn thành</span>
+                        </div>
+                        <span class="kanban-col-count" id="countKanbanCompleted">0</span>
+                      </div>
+                      <div class="kanban-cards-wrap" id="kanbanCompletedWrap"></div>
+                    </div>
+
+                    <div class="kanban-col col-rescheduled">
+                      <div class="kanban-col-header">
+                        <div class="col-title-wrap">
+                          <span class="status-dot dot-rescheduled"></span>
+                          <span>Chuyển tiếp</span>
+                        </div>
+                        <span class="kanban-col-count" id="countKanbanRescheduled">0</span>
+                      </div>
+                      <div class="kanban-cards-wrap" id="kanbanRescheduledWrap"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==================== SUBTAB 5: KHO VĂN BẢN RAG (LINEAR MINIMALIST) ==================== -->
+            <div class="admin-subcontent" id="subtab-rag">
+              <div class="admin-card-table">
+                <!-- TOOLBAR TIÊU ĐỀ & ĐIỀU KHIỂN RAG -->
+                <div class="table-header-bar tasks-header-bar">
+                  <div class="tasks-title-group">
+                    <h3 class="tasks-heading">📚 Kho Tri Thức & Văn Bản Pháp Quy</h3>
+                    <p class="tasks-subheading">Tra cứu, quản lý và nạp văn bản phục vụ Hybrid RAG (Vector BLOB + FTS5 BM25).</p>
+                  </div>
+                  <div class="tasks-actions-group">
+                    <!-- Live Search -->
+                    <div class="tasks-search-wrap">
+                      <span class="search-icon">🔍</span>
+                      <input type="text" id="ragQuickSearch" class="tasks-search-input" placeholder="Tìm theo số hiệu, trích yếu, người ký..." autocomplete="off">
+                      <button type="button" class="btn-clear-search" id="btnClearQuickSearch" style="display: none;">✕</button>
+                    </div>
+
+                    <!-- Lọc Thể Loại -->
+                    <select id="ragFilterType" class="tasks-select-filter" title="Lọc theo thể loại">
+                      <option value="">Tất cả Thể loại</option>
+                    </select>
+
+                    <!-- Lọc Năm -->
+                    <select id="ragFilterYear" class="tasks-select-filter" style="width: 120px;" title="Lọc theo năm">
+                      <option value="">Tất cả Năm</option>
+                    </select>
+
+                    <!-- Nút FTS5 tra cứu sâu toàn văn -->
+                    <button type="button" class="btn-chs-outline" id="btnToggleFtsWrap" title="Mở khung tra cứu toàn văn FTS5 BM25">
+                      <span>🔎 FTS5</span>
+                    </button>
+
+                    <!-- Nút Nạp văn bản mới -->
+                    <button type="button" class="btn-chs-primary" id="btnUploadForRag" style="display: inline-flex; align-items: center; gap: 6px;">
+                      <span>➕ Nạp Văn Bản</span>
+                    </button>
+                    <input type="file" id="ragFileInput" accept=".pdf,.docx,.doc,.txt,.md" style="display: none;">
+
+                    <!-- Nút Làm mới -->
+                    <button class="btn-chs-outline btn-refresh-compact" id="btnRefreshRagDocs" title="Tải lại danh sách văn bản">🔄</button>
+
+                    <!-- Nút Xoá sạch RAG -->
+                    <button class="btn-chs-outline btn-refresh-compact" id="btnClearRag" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.3);" title="Xoá sạch toàn bộ dữ liệu RAG để nạp lại">🗑️</button>
+                  </div>
+                </div>
+
+                <!-- THANH FILTER TABS PHẲNG TÍCH HỢP CON SỐ ĐẾM (LINEAR STYLE) -->
+                <div class="task-tabs-row" id="ragLifecycleTabs">
+                  <button type="button" class="task-tab-btn active" data-lifecycle="">
+                    <span>Tất cả văn bản</span>
+                    <span class="task-tab-count" id="statRagTotal">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-lifecycle="CORE_DIRECTIVE">
+                    <span>🏛️ Nền tảng cốt lõi</span>
+                    <span class="task-tab-count" id="statRagCore">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-lifecycle="THEMATIC_CASE">
+                    <span>🎯 Chuyên đề công tác</span>
+                    <span class="task-tab-count" id="statRagThematic">0</span>
+                  </button>
+                  <button type="button" class="task-tab-btn" data-lifecycle="EPHEMERAL_EVENT">
+                    <span>⚡ Sự vụ ngắn hạn</span>
+                    <span class="task-tab-count" id="statRagEphemeral">0</span>
+                  </button>
+                </div>
+
+                <!-- KHU VỰC KÉO THẢ TINH GỌN (COMPACT DROP STRIP) -->
+                <div class="rag-drop-bar" id="ragDropZone" title="Kéo thả tệp Word / PDF / MD từ máy tính vào đây">
+                  <span class="rag-drop-bar-icon">📥</span>
+                  <span class="rag-drop-bar-text">Kéo thả tệp <b>Word (.docx, .doc)</b>, <b>PDF</b> hoặc <b>Text</b> vào đây để tự động bóc tách & nạp vào RAG, hoặc</span>
+                  <button type="button" class="btn-chs-outline btn-drop-browse" id="btnBrowseDropzone">📂 Chọn tệp từ máy tính</button>
+                  <div class="rag-dropzone-loading" id="ragDropLoading" style="display: none;">
+                    <div class="spinner-small"></div>
+                    <span>⏳ Đang tải lên và bóc tách siêu dữ liệu văn bản...</span>
+                  </div>
+                </div>
+
+                <!-- KHUNG TRA CỨU TOÀN VĂN FTS5 BM25 (ẨN MẶC ĐỊNH) -->
+                <div id="ragFtsPanel" style="display: none; padding: 14px 20px; background: #fff5f5; border-bottom: 1px solid #fca5a5;">
+                  <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                    <input type="text" id="ragSearchInput" class="form-input-chs" style="flex: 1 1 300px; padding: 7px 12px;" placeholder="Nhập từ khoá để tra cứu FTS5 BM25 sâu trong nội dung các đoạn trích (Chunks)...">
+                    <button class="btn-chs-primary" id="btnRagSearch">🔍 Tra cứu sâu</button>
+                    <button class="btn-chs-outline" id="btnCloseFtsPanel">✕ Đóng</button>
+                  </div>
+                  <div id="ragResultsWrap" style="margin-top: 10px;"></div>
+                </div>
+
+                <!-- BẢNG DANH MỤC VĂN BẢN (5 CỘT TINH GỌN) -->
+                <div style="overflow-x: auto;">
+                  <table class="chs-table" id="ragDocsTable">
+                    <thead>
+                      <tr>
+                        <th width="220" class="sortable-th" data-sort="so_hieu" title="Bấm để sắp xếp theo Số hiệu">Văn Bản & Thể Loại <span class="sort-icon">↕</span></th>
+                        <th width="190" class="sortable-th" data-sort="co_quan" title="Bấm để sắp xếp theo Cơ quan">Cơ Quan Ban Hành <span class="sort-icon">↕</span></th>
+                        <th>Trích Yếu Nội Dung</th>
+                        <th width="140" style="text-align: center;">Vòng Đời & Chunks</th>
+                        <th width="110" style="text-align: center;">Thao Tác</th>
+                      </tr>
+                    </thead>
+                    <tbody id="ragDocsTableBody">
+                      <tr><td colspan="5" style="text-align: center; padding: 28px;">Đang nạp danh mục văn bản RAG...</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+
+                <!-- THANH PHÂN TRANG -->
+                <div class="rag-pagination-wrap" id="ragPaginationBar">
+                  <div class="rag-pagination-info" id="ragPaginationInfo">Hiển thị 0 – 0 trong 0 văn bản</div>
+                  <div class="rag-pagination-controls" id="ragPaginationControls"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- ==================== SUBTAB 7: MÁY CHỦ VPS & LOGS ==================== -->
+            <div class="admin-subcontent" id="subtab-server">
+              <!-- 4 CHỈ SỐ NHANH TÀI NGUYÊN HỆ THỐNG (MINIMAL METRICS STRIP) -->
+              <div class="metrics-strip" style="margin-bottom: 16px;">
+                <div class="metric-chip">
+                  <span class="metric-chip-icon">👥</span>
+                  <div class="metric-chip-data">
+                    <span class="metric-chip-num" id="statAdminCadres">1</span>
+                    <span class="metric-chip-label">Cán bộ danh bạ</span>
+                  </div>
+                </div>
+                <div class="metric-chip">
+                  <span class="metric-chip-icon">💬</span>
+                  <div class="metric-chip-data">
+                    <span class="metric-chip-num" id="statAdminMessages">0</span>
+                    <span class="metric-chip-label">Hội thoại lưu</span>
+                  </div>
+                </div>
+                <div class="metric-chip">
+                  <span class="metric-chip-icon">⚡</span>
+                  <div class="metric-chip-data">
+                    <span class="metric-chip-num" id="statAdminAiModel" style="font-size: 13.5px;">Gemini 3.5</span>
+                    <span class="metric-chip-label">Động cơ chính</span>
+                  </div>
+                </div>
+                <div class="metric-chip">
+                  <span class="metric-chip-icon">🖥️</span>
+                  <div class="metric-chip-data">
+                    <span class="metric-chip-num" id="statAdminDisk">-</span>
+                    <span class="metric-chip-label">Dung lượng ổ đĩa</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="admin-card-table">
+                <div class="table-header-bar">
+                  <h3 style="font-size: 16px; font-weight: 700; color: var(--primary-red);">Nhật Ký Máy Chủ VPS (Systemd Journal)</h3>
+                  <button class="btn-chs-outline" id="btnRefreshServerLogs">🔄 Tải log mới</button>
+                </div>
+                <pre id="serverLogsPre" style="padding: 16px; background-color: #0f172a; color: #38bdf8; font-family: monospace; font-size: 12.5px; max-height: 400px; overflow-y: auto; border-radius: 0 0 12px 12px;">Đang đọc log máy chủ...</pre>
+              </div>
+            </div>
+
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL ĐĂNG NHẬP (CHUẨN CÔNG HẢI SỐ) ==================== -->
+  <div class="modal-backdrop" id="modalAuth" style="display: none;">
+    <div class="modal-chs-card" style="position: relative;">
+      <button id="btnCloseAuthModal" style="position: absolute; top: 12px; right: 14px; font-size: 20px; color: var(--text-muted); cursor: pointer; border: none; background: none;">✕</button>
+      <div class="modal-chs-body">
+        <div class="login-header-chs">
+          <img src="/static/assets/logo.png" alt="Công Hải Số" class="login-logo-img">
+          <h2 class="login-title-chs">CÔNG HẢI SỐ</h2>
+          <h3 class="login-sub-chs">VĂN PHÒNG ĐẢNG UỶ XÃ CÔNG HẢI</h3>
+        </div>
+
+        <!-- BƯỚC 1: NHẬP SỐ ĐIỆN THOẠI -->
+        <div id="authStep1">
+          <div class="form-group-chs">
+            <label class="form-label-chs">Số điện thoại cán bộ</label>
+            <input type="tel" id="inputAuthPhone" class="form-input-chs" placeholder="Ví dụ: 0327777707" autofocus>
+          </div>
+          <div id="authNoticePhone" style="font-size: 13px; color: var(--primary-red); margin-bottom: 12px;"></div>
+          <button class="btn-chs-submit" id="btnSendOtp">
+            <span>Tiếp tục nhận mã OTP</span>
+          </button>
+        </div>
+
+        <!-- BƯỚC 2: MÃ OTP BẢO MẬT QUA ZALO -->
+        <div id="authStep2" style="display: none;">
+          <div class="otp-zalo-card" style="background: linear-gradient(135deg, rgba(0, 104, 255, 0.08), rgba(0, 104, 255, 0.02)); border: 1px solid rgba(0, 104, 255, 0.2); border-radius: 12px; padding: 14px 16px; text-align: center; margin-bottom: 16px;">
+            <div style="font-size: 26px; margin-bottom: 6px;">💬🔐</div>
+            <div style="font-size: 13.5px; font-weight: 800; color: #0068ff; text-transform: uppercase; letter-spacing: 0.5px;">Mã OTP đã gửi về Zalo</div>
+            <p style="font-size: 12.5px; color: var(--text-secondary); margin: 6px 0 0 0; line-height: 1.5;">
+              Hệ thống đã gửi mã OTP 6 số bảo mật tới Zalo số: <b id="displayAuthTargetPhone" style="color: var(--primary-red);"></b>.
+              <br>Đồng chí vui lòng mở <b>Zalo</b> trên điện thoại để lấy mã xác nhận.
+            </p>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Nhập 6 chữ số OTP từ Zalo</label>
+            <input type="text" id="inputAuthOtp" class="form-input-chs" placeholder="------" maxlength="6" autocomplete="off" style="text-align: center; letter-spacing: 6px; font-size: 22px; font-weight: 800;">
+          </div>
+          <div id="authNoticeOtp" style="font-size: 13px; color: var(--primary-red); margin-bottom: 12px; text-align: center;"></div>
+          <button class="btn-chs-submit" id="btnVerifyOtp">
+            <span>Xác nhận đăng nhập</span>
+          </button>
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-top: 12px;">
+            <button type="button" id="btnBackToStep1" style="background: none; border: none; font-size: 12.5px; color: var(--text-muted); cursor: pointer; padding: 4px;">
+              ← Đổi số khác
+            </button>
+            <button type="button" id="btnResendOtp" style="background: none; border: none; font-size: 12.5px; color: #0068ff; cursor: pointer; font-weight: 700; padding: 4px;">
+              Gửi lại mã OTP
+            </button>
+          </div>
+        </div>
+
+        <!-- BƯỚC 3: HỒ SƠ ĐÃ ĐĂNG NHẬP -->
+        <div id="authStepProfile" style="display: none; text-align: center;">
+          <div class="auth-user-avatar" style="width: 60px; height: 60px; margin: 0 auto 12px auto; font-size: 24px;">👤</div>
+          <h3 id="profileName" style="font-size: 18px; font-weight: 800; color: var(--primary-red);">Đồng chí</h3>
+          <p id="profilePhone" style="font-size: 14px; color: var(--text-muted); margin: 2px 0;"></p>
+          <p id="profileRole" style="font-size: 13px; font-weight: 600; color: var(--text-main); margin-bottom: 16px;"></p>
+          <div id="profileAdminBadge" style="display: none; margin-bottom: 16px;">
+            <button class="btn-chs-submit" id="btnGoToAdminFromModal" style="background-color: #1e293b;">
+              <span>👑 Mở Bảng Điều Hành Quản Trị</span>
+            </button>
+          </div>
+          <button class="btn-chs-outline" id="btnLogout" style="width: 100%; justify-content: center;">
+            <span>Đăng xuất tài khoản</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL THÊM / SỬA CÁN BỘ (CRUD) ==================== -->
+  <div class="modal-backdrop" id="modalCadreCrud" style="display: none;">
+    <div class="modal-chs-card wide">
+      <div class="modal-chs-header">
+        <h3 class="modal-chs-title" id="cadreCrudModalTitle">Thêm Cán Bộ Mới Vào Danh Bạ</h3>
+        <button id="btnCloseCadreModal" style="font-size: 20px; color: var(--text-muted); cursor: pointer;">✕</button>
+      </div>
+      <div class="modal-chs-body">
+        <form id="formCadreCrud">
+          <input type="hidden" id="crudCadreId">
+          <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+            <div class="form-group-chs">
+              <label class="form-label-chs">Họ và tên cán bộ (*)</label>
+              <input type="text" id="crudHoTen" class="form-input-chs" required placeholder="Ví dụ: Nguyễn Văn A">
+            </div>
+            <div class="form-group-chs">
+              <label class="form-label-chs">Số điện thoại đăng nhập (*)</label>
+              <input type="tel" id="crudSoDienThoai" class="form-input-chs" required placeholder="Ví dụ: 0912345678">
+            </div>
+            <div class="form-group-chs">
+              <label class="form-label-chs">Chức vụ cụ thể</label>
+              <input type="text" id="crudChucVu" class="form-input-chs" placeholder="Ví dụ: Chuyên viên Văn phòng">
+            </div>
+            <div class="form-group-chs">
+              <label class="form-label-chs">Cơ quan / Chi bộ (*)</label>
+              <input type="text" id="crudCoQuan" class="form-input-chs" required placeholder="Ví dụ: Văn phòng Đảng uỷ">
+            </div>
+            <div class="form-group-chs" style="grid-column: span 2;">
+              <label class="form-label-chs">Vai trò phân quyền (*)</label>
+              <select id="crudVaiTro" class="form-input-chs">
+                <option value="can_bo">Cán bộ thông thường (Chỉ sử dụng Chat)</option>
+                <option value="lanh_dao">Lãnh đạo cấp uỷ (Xem chỉ đạo, duyệt dự thảo)</option>
+                <option value="admin">Quản trị viên Admin (Toàn quyền quản trị hệ thống)</option>
+              </select>
+            </div>
+          </div>
+          <div id="crudCadreNotice" style="font-size: 13px; color: var(--primary-red); margin-bottom: 14px;"></div>
+          <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px;">
+            <button type="button" class="btn-chs-outline" id="btnCancelCadreModal">Huỷ bỏ</button>
+            <button type="submit" class="btn-chs-submit" style="width: auto; padding: 10px 24px;">Lưu cán bộ</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL GỬI TIN NHẮN BOT ZALO ==================== -->
+  <div class="modal-backdrop" id="modalSendZalo" style="display: none;">
+    <div class="modal-chs-card wide" style="max-width: 720px;">
+      <div class="modal-chs-header" style="background: linear-gradient(135deg, #0284c7, #0369a1); color: white; padding: 16px 20px; border-radius: 12px 12px 0 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 24px;">💬</span>
+          <div>
+            <h3 class="modal-chs-title" style="color: white; margin: 0; font-size: 17px; font-weight: 700;">Soạn Tin Nhắn Gửi Qua Bot Zalo</h3>
+            <p style="margin: 0; font-size: 12px; opacity: 0.9;">Gửi thông báo, lịch họp hoặc đôn đốc nhiệm vụ trực tiếp đến Zalo của cán bộ</p>
+          </div>
+        </div>
+        <button id="btnCloseSendZaloModal" style="font-size: 20px; color: white; cursor: pointer; background: none; border: none;">✕</button>
+      </div>
+      <div class="modal-chs-body" style="padding: 20px; max-height: calc(85vh - 120px); overflow-y: auto;">
+        <!-- Danh sách người nhận được chọn -->
+        <div class="form-group-chs" style="margin-bottom: 16px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+            <label class="form-label-chs" style="margin: 0; font-weight: 700;">
+              Người nhận (<span id="zaloRecipientCount" style="color: #0284c7; font-weight: 800;">0</span> cán bộ được chọn)
+            </label>
+            <div style="display: flex; gap: 10px; font-size: 12.5px;">
+              <button type="button" class="btn-small-link" id="btnSelectAllLinkedZalo" style="color: #0284c7; background: none; border: none; cursor: pointer; text-decoration: underline;">Chọn tất cả đã liên kết Zalo</button>
+              <span style="color: #cbd5e1;">|</span>
+              <button type="button" class="btn-small-link" id="btnClearSelectedZalo" style="color: #ef4444; background: none; border: none; cursor: pointer; text-decoration: underline;">Bỏ chọn</button>
+            </div>
+          </div>
+          <div class="zalo-recipients-box" id="zaloRecipientsContainer">
+            <!-- Hiển thị danh sách tick chọn người nhận sinh động -->
+          </div>
+          <small class="form-hint" style="color: #64748b; display: block; margin-top: 6px; font-size: 12px;">
+            💡 <i>Ghi chú: Chỉ cán bộ hiển thị <span style="color: #16a34a; font-weight: 600;">● Đã liên kết Zalo</span> mới có thể nhận được tin nhắn từ Bot Zalo.</i>
+          </small>
+        </div>
+
+        <!-- Mẫu tin nhắn nhanh -->
+        <div class="form-group-chs" style="margin-bottom: 14px;">
+          <label class="form-label-chs" style="margin-bottom: 6px; font-weight: 600;">Gợi ý mẫu tin nhắn nhanh</label>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn-template-tag" data-tpl="hop">📅 Mời họp khẩn</button>
+            <button type="button" class="btn-template-tag" data-tpl="dondoc">⏰ Đôn đốc báo cáo</button>
+            <button type="button" class="btn-template-tag" data-tpl="thongbao">📢 Thông báo chỉ đạo</button>
+          </div>
+        </div>
+
+        <!-- Tiêu đề thông báo -->
+        <div class="form-group-chs" style="margin-bottom: 14px;">
+          <label class="form-label-chs" style="margin-bottom: 4px; font-weight: 600;">Tiêu đề thông báo (*)</label>
+          <input type="text" id="zaloMsgTitle" class="form-input-chs" value="Thông báo từ Văn phòng Đảng uỷ" placeholder="Ví dụ: Lịch họp Thường trực Đảng uỷ, Đôn đốc nộp báo cáo...">
+        </div>
+
+        <!-- Nội dung tin nhắn -->
+        <div class="form-group-chs" style="margin-bottom: 14px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+            <label class="form-label-chs" style="margin: 0; font-weight: 600;">Nội dung tin nhắn (*)</label>
+            <span style="font-size: 12px; color: #94a3b8;" id="zaloCharCount">0 / 1900 ký tự</span>
+          </div>
+          <textarea id="zaloMsgContent" class="form-input-chs" rows="5" style="resize: vertical; font-family: inherit; line-height: 1.5; font-size: 13.5px;" placeholder="Nhập nội dung cần truyền đạt đến cán bộ..."></textarea>
+        </div>
+
+        <!-- Khung xem trước tin nhắn (Live Preview) -->
+        <div class="form-group-chs" style="margin-bottom: 16px;">
+          <label class="form-label-chs" style="margin-bottom: 6px; font-weight: 600;">Xem trước hiển thị trên Zalo</label>
+          <div class="zalo-preview-bubble" id="zaloPreviewBox">
+            <div class="preview-header" id="zaloPreviewTitle">🔔 <b>THÔNG BÁO TỪ VĂN PHÒNG ĐẢNG UỶ</b></div>
+            <div class="preview-recipient" id="zaloPreviewRecipient">Kính gửi đồng chí: <i>[Họ và tên cán bộ]</i></div>
+            <div class="preview-body" id="zaloPreviewContent" style="margin: 8px 0; white-space: pre-wrap; color: #334155;">(Chưa có nội dung)</div>
+            <div class="preview-footer" style="border-top: 1px dashed #cbd5e1; padding-top: 6px; font-size: 11px; color: #64748b;">
+              <i>Hệ thống Quản trị Công Hải Số</i>
+            </div>
+          </div>
+        </div>
+
+        <!-- Trạng thái gửi / Kết quả -->
+        <div id="zaloSendStatusArea" style="display: none; margin-bottom: 14px;"></div>
+
+        <!-- Nút hành động -->
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px;">
+          <button type="button" class="btn-chs-outline" id="btnCancelSendZaloModal">Đóng</button>
+          <button type="button" class="btn-chs-primary" id="btnSubmitSendZalo" style="background-color: #0284c7; border: none; display: inline-flex; align-items: center; gap: 6px; padding: 10px 22px;">
+            <span>🚀 Gửi Tin Nhắn Zalo</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL KIỂM DUYỆT VĂN BẢN (HUMAN-IN-THE-LOOP RAG REVIEW) ==================== -->
+  <div class="modal-backdrop" id="modalRagReview" style="display: none;">
+    <div class="modal-chs-card wide" style="max-width: 820px;">
+      <div class="modal-chs-header" style="background: linear-gradient(135deg, var(--primary-red), #991b1b); color: white; padding: 16px 20px; border-radius: 12px 12px 0 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 24px;">🔍</span>
+          <div>
+            <h3 class="modal-chs-title" style="color: white; margin: 0; font-size: 17px; font-weight: 700;">Kiểm Duyệt & Đối Soát Siêu Dữ Liệu Trước Khi Nạp RAG</h3>
+            <p style="margin: 0; font-size: 12px; opacity: 0.9;" id="reviewFileNotice">Kiểm tra và hiệu chỉnh lại các trường thông tin bóc tách.</p>
+          </div>
+        </div>
+        <button id="btnCloseRagModal" style="font-size: 20px; color: white; cursor: pointer; background: none; border: none;">✕</button>
+      </div>
+
+      <div class="modal-chs-body" style="padding: 20px; max-height: calc(85vh - 120px); overflow-y: auto;">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <div class="form-group-chs">
+            <label class="form-label-chs">Số hiệu văn bản (*)</label>
+            <input type="text" id="reviewSoHieu" class="form-input-chs" placeholder="VD: 140-BC/ĐU, 708-CV/ĐU">
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Ngày ban hành (YYYY-MM-DD) (*)</label>
+            <input type="date" id="reviewNgay" class="form-input-chs">
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Cơ quan ban hành (*)</label>
+            <input type="text" id="reviewCoQuan" class="form-input-chs" placeholder="VD: Đảng uỷ xã Công Hải">
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Mã cơ quan</label>
+            <select id="reviewCoQuanCode" class="form-input-chs">
+              <option value="DU">ĐU (Đảng uỷ xã)</option>
+              <option value="UBND">UBND (UBND xã)</option>
+              <option value="BXDD">BXDD (Ban Xây dựng Đảng)</option>
+              <option value="UBKT">UBKT (Uỷ ban Kiểm tra)</option>
+              <option value="VPDU">VPDU (Văn phòng Đảng uỷ)</option>
+              <option value="TU">TU (Tỉnh uỷ Khánh Hoà)</option>
+            </select>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Thể loại văn bản</label>
+            <select id="reviewTheLoai" class="form-input-chs">
+              <option value="NQ">Nghị quyết (-NQ)</option>
+              <option value="KH">Kế hoạch (-KH)</option>
+              <option value="BC">Báo cáo (-BC)</option>
+              <option value="TB">Thông báo (-TB)</option>
+              <option value="CV">Công văn (-CV)</option>
+              <option value="QĐ">Quyết định (-QĐ)</option>
+              <option value="CTr">Chương trình (-CTr)</option>
+              <option value="QC">Quy chế (-QC)</option>
+              <option value="KL">Kết luận (-KL)</option>
+              <option value="TTr">Tờ trình (-TTr)</option>
+            </select>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Nhóm vòng đời văn bản</label>
+            <select id="reviewVongDoi" class="form-input-chs">
+              <option value="THEMATIC_CASE">Chuyên đề (Báo cáo, Kế hoạch, Công văn...)</option>
+              <option value="CORE_DIRECTIVE">Nền tảng (Nghị quyết Đại hội, Quy chế làm việc...)</option>
+              <option value="EPHEMERAL_EVENT">Sự vụ ngắn hạn (Giấy mời, Báo cáo nhanh...)</option>
+            </select>
+          </div>
+          <div class="form-group-chs" style="grid-column: span 2;">
+            <label class="form-label-chs">Chuyên đề công tác (*)</label>
+            <select id="reviewChuyenDe" class="form-input-chs">
+              <!-- Được nạp động từ API -->
+            </select>
+          </div>
+          <div class="form-group-chs" id="wrapNewChuyenDe" style="display: none; grid-column: span 2; background: rgba(220, 38, 38, 0.05); padding: 12px; border-radius: 8px; border: 1px dashed var(--border-red);">
+            <label class="form-label-chs" style="color: var(--primary-red); font-weight: 700;">✨ Tự thêm chuyên đề mới (hệ thống sẽ lưu cho các lần sau):</label>
+            <div style="display: flex; gap: 8px; margin-top: 6px;">
+              <input type="text" id="inputNewChuyenDe" class="form-input-chs" placeholder="Nhập tên chuyên đề (VD: Đại hội Đảng bộ các cấp, Phòng chống bão lũ...)" style="flex: 1;">
+              <button type="button" class="btn-chs-primary" id="btnSaveNewChuyenDe" style="padding: 6px 14px; font-size: 13px;">+ Thêm ngay</button>
+            </div>
+          </div>
+          <div class="form-group-chs" style="grid-column: span 2;">
+            <label class="form-label-chs">Trích yếu nội dung (*)</label>
+            <textarea id="reviewTrichYeu" class="form-input-chs" rows="2" placeholder="Tóm tắt trích yếu nội dung văn bản..."></textarea>
+          </div>
+          <div class="form-group-chs" style="grid-column: span 2;">
+            <label class="form-label-chs">Văn bản bị thay thế / bãi bỏ (nếu có)</label>
+            <input type="text" id="reviewThayThe" class="form-input-chs" placeholder="VD: 43/QĐ-UBND (hệ thống sẽ tự động hạ hiệu lực văn bản cũ)">
+          </div>
+        </div>
+
+        <div class="review-chunks-section" style="margin-top: 14px;">
+          <div class="chunks-section-title">Xem trước các đoạn trích (Chunks) dự kiến bóc tách:</div>
+          <div id="reviewChunksPreview" class="review-chunks-list"></div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+          <button type="button" class="btn-chs-outline" id="btnCancelRagReview">Huỷ bỏ</button>
+          <button type="button" class="btn-chs-primary" id="btnCommitRag">✓ Phê duyệt & Nạp vào Kho RAG</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL XEM CHI TIẾT & CHỈNH SỬA VĂN BẢN (UPDATE MODAL) ==================== -->
+  <div class="modal-backdrop" id="modalRagDetail" style="display: none;">
+    <div class="modal-chs-card wide" style="max-width: 820px;">
+      <div class="modal-chs-header" style="background: linear-gradient(135deg, #1e293b, #334155); color: white; padding: 16px 20px; border-radius: 12px 12px 0 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 24px;">📄</span>
+          <div>
+            <h3 class="modal-chs-title" id="editModalTitle" style="color: white; margin: 0; font-size: 17px; font-weight: 700;">Chi Tiết & Hiệu Chỉnh Văn Bản Kho RAG</h3>
+            <p style="margin: 0; font-size: 12px; opacity: 0.9;" id="editModalNotice">Xem các đoạn trích chunks và cập nhật thông tin văn bản.</p>
+          </div>
+        </div>
+        <button id="btnCloseEditModal" style="font-size: 20px; color: white; cursor: pointer; background: none; border: none;">✕</button>
+      </div>
+
+      <div class="modal-chs-body" style="padding: 20px; max-height: calc(85vh - 120px); overflow-y: auto;">
+        <input type="hidden" id="editDocId">
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px;">
+          <div class="form-group-chs">
+            <label class="form-label-chs">Số hiệu văn bản (*)</label>
+            <input type="text" id="editSoHieu" class="form-input-chs">
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Ngày ban hành (YYYY-MM-DD) (*)</label>
+            <input type="date" id="editNgay" class="form-input-chs">
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Cơ quan ban hành (*)</label>
+            <input type="text" id="editCoQuan" class="form-input-chs">
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Thể loại văn bản</label>
+            <select id="editTheLoai" class="form-input-chs">
+              <option value="NQ">Nghị quyết (-NQ)</option>
+              <option value="KH">Kế hoạch (-KH)</option>
+              <option value="BC">Báo cáo (-BC)</option>
+              <option value="TB">Thông báo (-TB)</option>
+              <option value="CV">Công văn (-CV)</option>
+              <option value="QĐ">Quyết định (-QĐ)</option>
+              <option value="CTr">Chương trình (-CTr)</option>
+              <option value="QC">Quy chế (-QC)</option>
+              <option value="KL">Kết luận (-KL)</option>
+              <option value="TTr">Tờ trình (-TTr)</option>
+            </select>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Tầng vòng đời</label>
+            <select id="editVongDoi" class="form-input-chs">
+              <option value="THEMATIC_CASE">Chuyên đề (Báo cáo, Kế hoạch, Công văn...)</option>
+              <option value="CORE_DIRECTIVE">Nền tảng (Nghị quyết Đại hội, Quy chế...)</option>
+              <option value="EPHEMERAL_EVENT">Sự vụ ngắn hạn (Giấy mời, Báo cáo nhanh...)</option>
+            </select>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Chuyên đề công tác (*)</label>
+            <select id="editChuyenDe" class="form-input-chs">
+              <!-- Nạp động -->
+            </select>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Trạng thái hiệu lực</label>
+            <select id="editHieuLuc" class="form-input-chs">
+              <option value="CON_HIEU_LUC">Còn hiệu lực thi hành</option>
+              <option value="HET_HIEU_LUC">Hết hiệu lực thi hành</option>
+              <option value="BI_THAY_THE">Đã bị thay thế / bãi bỏ</option>
+            </select>
+          </div>
+          <div class="form-group-chs">
+            <label class="form-label-chs">Bị thay thế bởi văn bản (nếu có)</label>
+            <input type="text" id="editThayTheBoi" class="form-input-chs" placeholder="VD: 55-QĐ/ĐU">
+          </div>
+          <div class="form-group-chs" style="grid-column: span 2;">
+            <label class="form-label-chs">Trích yếu nội dung (*)</label>
+            <textarea id="editTrichYeu" class="form-input-chs" rows="2"></textarea>
+          </div>
+        </div>
+
+        <div class="review-chunks-section" style="margin-top: 14px;">
+          <div class="chunks-section-title" id="editChunksTitle">Danh sách các đoạn trích (Chunks) lưu trong CSDL:</div>
+          <div id="editChunksList" class="review-chunks-list" style="max-height: 200px;"></div>
+        </div>
+
+        <div class="review-chunks-section" id="editCitationsSection" style="margin-top: 14px;">
+          <div class="chunks-section-title">Đồ thị liên kết căn cứ pháp lý & chỉ đạo:</div>
+          <div id="editCitationsList" style="font-size: 12.5px; color: #475569; display: flex; flex-direction: column; gap: 6px;"></div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+          <button type="button" class="btn-chs-outline" id="btnCancelEditModal">Đóng</button>
+          <button type="button" class="btn-chs-primary" id="btnSaveDocEdit">💾 Lưu chỉnh sửa văn bản</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL XEM CHI TIẾT MẠCH HỘI THOẠI (SESSION DETAIL DRAWER) ==================== -->
+  <div class="modal-backdrop" id="modalSessionDetail" style="display: none;">
+    <div class="modal-chs-card wide" style="max-width: 860px; height: 90vh; display: flex; flex-direction: column;">
+      <div class="modal-chs-header" style="background: linear-gradient(135deg, #1e293b, #0f172a); color: white; padding: 16px 20px; border-radius: 12px 12px 0 0; flex-shrink: 0;">
+        <div style="display: flex; align-items: center; gap: 12px;">
+          <span style="font-size: 26px;" id="drawerChannelIcon">💬</span>
+          <div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <h3 class="modal-chs-title" id="drawerCadreName" style="color: white; margin: 0; font-size: 17px; font-weight: 700;">Đoạn Hội Thoại Cán Bộ</h3>
+              <span id="drawerSessionBadge" style="font-size: 11px; padding: 2px 8px; border-radius: 4px; background: rgba(255,255,255,0.2); font-weight: 600;">Phiên</span>
+            </div>
+            <p style="margin: 2px 0 0 0; font-size: 12px; color: #94a3b8;" id="drawerSessionMeta">Mã phiên • Bắt đầu lúc</p>
+          </div>
+        </div>
+        <button id="btnCloseSessionModal" style="font-size: 22px; color: white; cursor: pointer; background: none; border: none;">✕</button>
+      </div>
+
+      <!-- Khung hiển thị các tin nhắn dạng bong bóng chat -->
+      <div class="modal-chs-body" id="sessionChatBody" style="padding: 20px; flex: 1; overflow-y: auto; background: #f8fafc; display: flex; flex-direction: column; gap: 14px;">
+        <div style="text-align: center; color: #94a3b8; padding: 40px;">Đang tải mạch tin nhắn...</div>
+      </div>
+
+      <div class="modal-footer" style="padding: 12px 20px; background: white; border-top: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; flex-shrink: 0;">
+        <span style="font-size: 12px; color: #64748b;" id="drawerMessageCount">0 lượt tin nhắn</span>
+        <button type="button" class="btn-chs-outline" id="btnCancelSessionModal">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL XEM CÁC DỰ THẢO WORD GẦN ĐÂY ==================== -->
+  <div class="modal-backdrop" id="modalRecentDocs" style="display: none;">
+    <div class="modal-chs-card wide" style="max-width: 760px;">
+      <div class="modal-chs-header" style="background: linear-gradient(135deg, var(--primary-red), #991b1b); color: white; padding: 16px 20px; border-radius: 12px 12px 0 0;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span style="font-size: 24px;">📁</span>
+          <div>
+            <h3 class="modal-chs-title" style="color: white; margin: 0; font-size: 17px; font-weight: 700;">Kho Văn Bản Dự Thảo Word Đã Xuất Bản (.docx)</h3>
+            <p style="margin: 0; font-size: 12px; opacity: 0.9;">Các văn bản Đảng dự thảo được tạo bởi Chuyên viên ảo năm 2026</p>
+          </div>
+        </div>
+        <button id="btnCloseRecentDocsModal" style="font-size: 20px; color: white; cursor: pointer; background: none; border: none;">✕</button>
+      </div>
+      <div class="modal-chs-body" style="padding: 20px; max-height: calc(85vh - 120px); overflow-y: auto;">
+        <div id="recentDocsList" style="display: flex; flex-direction: column; gap: 10px;">
+          <div style="text-align: center; color: var(--text-muted); padding: 30px;">Đang quét danh sách dự thảo gần đây...</div>
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px;">
+          <button type="button" class="btn-chs-outline" id="btnCancelRecentDocsModal">Đóng</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CONTAINER HỆ THỐNG TOAST THÔNG BÁO HIỆN ĐẠI -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <!-- NẠP JAVASCRIPT HẠT NHÂN -->
+  <script src="/static/app.js?v=2.3.3"></script>
+</body>
+</html>

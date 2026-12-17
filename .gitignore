@@ -1,0 +1,62 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+.venv/
+.env
+.env.local
+# CSDL SQLite WAL (Tuyệt đối không đưa lên Git để bảo vệ dữ liệu thực tế trên VPS)
+*.db
+*.db-wal
+*.db-shm
+data/*.db
+data/*.db-wal
+data/*.db-shm
+
+# Microsoft Office temporary files
+~$*.docx
+~$*.xlsx
+~$*.pptx
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# IDE & Editor files
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Văn bản nội bộ & Dữ liệu không đưa lên Git
+references/Văn bản đi đã ban hành/
+Bảng theo dõi tiến độ/
+references/van_ban_so_hoa_toan_van/
+references/van_ban_so_hoa_toan_van_backup/
+references/Thông tin thông dụng/
+Văn bản đi đã ban hành/
+Bảng theo dõi tiến độ/
+
+# Thư mục nháp & kiểm thử tạm thời
+scratch/
+scripts/debug/
+backups/
+logs/
+*.log
+
+# File văn bản dự thảo & ảnh & tài liệu lớn (không đưa lên Git)
+*.pdf
+*.rar
+*.zip
+*.7z
+*.png
+!server/static/assets/**
+van_ban_den/*
+!van_ban_den/.gitkeep
+van_ban_du_thao/*
+!van_ban_du_thao/.gitkeep
