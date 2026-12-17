@@ -2,7 +2,8 @@
 name: bao-cao
 description: >-
   Kỹ năng soạn thảo Báo cáo của cấp uỷ (-BC/ĐU). Kích hoạt khi cán bộ yêu cầu soạn:
-  Báo cáo tuần, Báo cáo định kỳ (quý, 6 tháng, 9 tháng, năm), Báo cáo chuyên đề, Báo cáo
+  Báo cáo tuần (tổng hợp linh hoạt từ cả Google Form/Sheet kèm file đính kèm và các file báo cáo truyền thống),
+  Báo cáo định kỳ (quý, 6 tháng, 9 tháng, năm), Báo cáo chuyên đề, Báo cáo
   sơ kết/tổng kết thực hiện nghị quyết, chỉ thị, kết luận. Bắt buộc chốt chặn có Báo cáo
   UBND xã khi tổng hợp báo cáo tuần/định kỳ, tôn trọng số liệu gốc, hậu kiểm 100%, tuyệt
   đối không có khối Kính gửi. (Với Báo cáo tháng toàn diện, dùng skill bao-cao-thang.)
@@ -74,7 +75,32 @@ III. ĐỀ XUẤT, KIẾN NGHỊ (Nếu có — với BTV Tỉnh uỷ; UBND tỉ
 ```
 
 ### Kịch bản 3: Báo cáo Tuần / Giao ban Tuần
-Kết cấu gọn nhẹ (1–2 trang), tập trung 3 ý: (1) Kết quả nổi bật thực hiện nhiệm vụ trong tuần; (2) Vấn đề phát sinh, khó khăn cần Thường trực cho ý kiến; (3) Nhiệm vụ trọng tâm tuần tới.
+Kết cấu gọn nhẹ (1–2 trang), tập trung 3 ý: (1) Kết quả nổi bật thực hiện nhiệm vụ trong tuần (kèm các văn bản quan trọng mới ban hành về vấn đề lớn của xã); (2) Vấn đề phát sinh, khó khăn cần Thường trực cho ý kiến; (3) Nhiệm vụ trọng tâm tuần tới.
+
+#### Quy trình Tổng hợp Báo cáo Tuần từ 02 Nguồn (Google Form/Sheet & File Báo cáo — Hỗ trợ Kết hợp)
+Khi cán bộ yêu cầu tổng hợp Báo cáo tuần, Chuyên viên ảo chủ động khai thác và kết hợp linh hoạt **cả 02 nguồn đầu vào** sau:
+
+1. **Nguồn A — Hệ thống Báo cáo nhanh Google Form / Google Sheet (Chuẩn NQ 2027):**
+   - **Định danh hệ thống trên Google Drive (`hoangviet.vietlong@gmail.com`):**
+     - Thư mục Drive: `1dnfE94oGBp19gl9TD0lJky5XV-XJ94BP` (*Báo cáo Tuần - Tháng | Đảng uỷ xã Công Hải*)
+     - Master Sheet ID: `1PaRRFgYaZQ-a2V2zwfFHSRsvr5tRFTlB-MuOjovTIRQ` (4 tab hoạt động: `TONG_QUAN`, `CHI_TIEU_NQ_2027`, `TONG_HOP_THANG`, `Du_Lieu_Form_V2`)
+     - Active Form V2 ID: `1GasaozIY5DV6tkMZh8K-3JY4DQ6yto9CBX6Y9jYPNt8`
+   - **Thứ tự thao tác đọc & lọc chuẩn (qua CLI `gsheets` & `gdrive`):**
+     - **Bước 1:** Đọc `TONG_QUAN!A6:G27` để kiểm tra tiến độ 9 đơn vị, tình trạng chốt chặn 3/3 khối UBND và cột `G` (*Hình thức / File đính kèm*).
+     - **Bước 2:** Đọc `Du_Lieu_Form_V2` và **BẮT BUỘC lọc đồng thời 02 cột kiểm soát**:
+       - Cột **`CG` (`KY_BAO_CAO_CHUAN`)** khớp đúng tuần báo cáo chuẩn Thứ Hai → Chủ Nhật (cột này tự tính tuần theo ngày nộp; nộp sáng Thứ Hai trước 12h00 tự lùi về tuần vừa qua; nếu cán bộ chọn tay thì giữ đúng tuần chọn).
+       - Cột **`CH` (`TRANG_THAI_HOP_LE`) = `"HOP_LE"`** — **tuyệt đối bỏ qua dòng `BAN_CU`** để chống cộng trùng khi đơn vị nộp cập nhật lại nhiều lần.
+     - **Bước 3 (Xử lý đơn vị nộp FILE đính kèm qua Form — Cột `CD`):** Nếu dòng `HOP_LE` của đơn vị có link Drive ở cột `CD` (có thể gồm 1–5 file ngăn cách bằng dấu phẩy `,`): trích xuất File ID → tải về bằng `gdrive readonly download` vào thư mục tạm (`scratch/`) → đọc toàn văn và số liệu bằng `scripts/doc_reader.py`.
+       - *Cập nhật luỹ kế NQ 2027:* Nếu đơn vị chỉ nộp file mà bỏ trống các ô số liệu trên Form, sau khi bóc tách số liệu phát sinh trong tuần từ file, **đề xuất cán bộ cho phép điền ngược (backfill)** các chỉ tiêu NQ 2027 vào đúng dòng `HOP_LE` trên `Du_Lieu_Form_V2` để tab `CHI_TIEU_NQ_2027` và `TONG_HOP_THANG` luôn tự cộng luỹ kế đủ 100%.
+     - **Bước 4:** Đối chiếu thêm số luỹ kế năm tại `CHI_TIEU_NQ_2027!A4:I25` (nếu cần nhấn mạnh tiến độ chỉ tiêu NQ 2027), chắt lọc cột văn bản quan trọng ban hành trong tuần (`*_VB_LON`) và đối soát thêm văn bản đi của Đảng uỷ xã trong tuần (`so_van_ban_di` / ĐHTN).
+
+2. **Nguồn B — Các File báo cáo trực tiếp (`.docx`, `.pdf`, `.xlsx`):**
+   - Áp dụng khi cán bộ gửi/đính kèm trực tiếp các tệp báo cáo của UBND xã, Công an, Quân sự, Ban Xây dựng Đảng, UBKT, MTTQ... (từ máy cục bộ, Zalo hoặc tải từ ĐHTN). Đọc nguyên vẹn từng tệp bằng `scripts/doc_reader.py` trước khi tổng hợp.
+
+3. **Nguyên tắc KẾT HỢP 02 nguồn (Hybrid) & Chốt chặn UBND xã:**
+   - Trong cùng 1 tuần, các đơn vị có thể nộp theo nhiều cách khác nhau (đơn vị nhập Form, đơn vị tải file qua Form, đơn vị gửi file trực tiếp trên máy/ĐHTN) $\rightarrow$ **tổng hợp hợp nhất toàn bộ**, không bỏ sót đơn vị nào.
+   - **Chống cộng đúp giữa 2 nguồn:** Nếu 1 đơn vị vừa nộp trên Form vừa gửi file báo cáo chính thức rời, phải đối chiếu 1–1; ưu tiên số liệu từ văn bản chính thức ban hành sau cùng và nêu rõ điểm chênh lệch (nếu có) để cán bộ xác nhận.
+   - **Điều kiện vượt Chốt chặn UBND xã (Hard Gate):** Đạt chuẩn khi có **File Báo cáo tuần của UBND xã** HOẶC đủ **3/3 khối UBND nộp hợp lệ trên Form** (*Phòng Kinh tế* + *Phòng VH-XH* + *Trung tâm PVHCC*, tính cả nhập trực tiếp và đính kèm file qua Form). Nếu thiếu cả hai $\rightarrow$ **DỪNG LẠI** thông báo yêu cầu bổ sung.
 
 ---
 
@@ -91,7 +117,7 @@ Kết cấu gọn nhẹ (1–2 trang), tập trung 3 ý: (1) Kết quả nổi b
 
 *(Kế thừa đầy đủ HD 05-HD/VPTW từ `quy-chuan-nen-tang/SKILL.md`.)*
 - [ ] Ký hiệu `Số      -BC/ĐU` (hoặc `-BC/VPĐU` nếu Văn phòng báo cáo cấp uỷ); **TUYỆT ĐỐI KHÔNG CÓ KHỐI KÍNH GỬI**.
-- [ ] Đã kiểm tra **có Báo cáo UBND xã** trước khi tổng hợp báo cáo tuần/định kỳ.
+- [ ] Đã kiểm tra **có Báo cáo UBND xã** (bản file chính thức hoặc đủ 3/3 khối UBND trên Google Form/Sheet) trước khi tổng hợp báo cáo tuần/định kỳ; nếu tổng hợp từ Form đã lọc đúng `CG` (tuần chuẩn) + `CH = "HOP_LE"` (chống trùng) và tải đọc đầy đủ file đính kèm ở cột `CD` (nếu có).
 - [ ] Không viết câu giải trình thừa về sáp nhập xã hay bỏ cấp huyện; dùng đúng `"các chi, đảng bộ trực thuộc Đảng uỷ"` (22 chi bộ + 01 Đảng bộ Quân sự).
 - [ ] Đạt 100% Đối soát Hậu kiểm Dữ liệu Đầu ra với báo cáo gốc; chính tả `oà/uỷ/uý`, ngày tháng `dd/mm/yyyy`.
 - [ ] Ký chuẩn: `T/M BAN THƯỜNG VỤ` / `BÍ THƯ` (`Vũ Thị Thuỳ Trang`) hoặc `PHÓ BÍ THƯ` (`Nguyễn Xuân Hoàng`); nếu `-BC/VPĐU` ký mặc định `K/T CHÁNH VĂN PHÒNG` / `PHÓ CHÁNH VĂN PHÒNG` / `Ngô Hoàng Việt`.
