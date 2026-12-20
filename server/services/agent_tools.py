@@ -462,6 +462,40 @@ def get_rag_statistics() -> Dict[str, Any]:
     return {"ok": True, **stats, "breakdown": breakdown}
 
 
+def query_org_memory(
+    query: str = "",
+    category: str = "",
+    doc_type: str = "",
+    as_of_date: str = "",
+    top_k: int = 3,
+) -> Dict[str, Any]:
+    """
+    Công cụ 8: Tra cứu Trí nhớ Tổ chức lưỡng thời (`agent_memory_facts` scope='ORG')
+    và các ca kinh nghiệm thực chiến tương tự (`agent_episodes`) — đối xứng với MCP `tra_tri_nho`.
+    """
+    from server.services import memory_service
+
+    safe_top_k = max(1, min(int(top_k or 3), 10))
+    facts = memory_service.get_active_facts(
+        scope="ORG",
+        as_of_date=(as_of_date or "").strip() or None,
+        limit=15,
+    )
+    episodes = memory_service.search_episodes(
+        query=query or "",
+        category=(category or "").strip() or None,
+        doc_type=(doc_type or "").strip() or None,
+        top_k=safe_top_k,
+        use_vector=True,
+        increment_hit=True,
+    )
+    return {
+        "ok": True,
+        "org_facts": facts,
+        "similar_episodes": episodes,
+    }
+
+
 # ==============================================================================
 # SCHEMA ĐỊNH NGHĨA CÔNG CỤ (TƯƠNG THÍCH OPENAI/DEEPSEEK & GEMINI & MCP)
 # ==============================================================================
@@ -583,6 +617,41 @@ _TOOL_DEFINITIONS: List[Dict[str, Any]] = [
             "required": [],
         },
     },
+    {
+        "name": "query_org_memory",
+        "description": "Tra cứu sự thật vận hành tổ chức lưỡng thời (scope='ORG') và các ca kinh nghiệm thực chiến tương tự trong kho trí nhớ chung (phân luồng ĐHTN, văn phong biên tập, QA).",
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "query": {
+                    "type": "string",
+                    "description": "Từ khoá bối cảnh cần tìm kinh nghiệm tương tự.",
+                    "default": "",
+                },
+                "category": {
+                    "type": "string",
+                    "description": "Nhóm kinh nghiệm: DHTN_ROUTING, DRAFT_STYLE, QA_CASE hoặc để trống.",
+                    "default": "",
+                },
+                "doc_type": {
+                    "type": "string",
+                    "description": "Mã thể loại văn bản (CV, KH, BC, TB, ALL...).",
+                    "default": "",
+                },
+                "as_of_date": {
+                    "type": "string",
+                    "description": "Mốc ngày tra cứu lịch sử sự thật ORG (YYYY-MM-DD hoặc dd/mm/yyyy).",
+                    "default": "",
+                },
+                "top_k": {
+                    "type": "integer",
+                    "description": "Số ca kinh nghiệm tối đa (mặc định 3, tối đa 10).",
+                    "default": 3,
+                },
+            },
+            "required": [],
+        },
+    },
 ]
 
 # Định dạng chuẩn OpenAI / DeepSeek function calling
@@ -619,6 +688,7 @@ _TOOL_REGISTRY: Dict[str, Callable[..., Dict[str, Any]]] = {
     "query_indicators_db": query_indicators_db,
     "lint_and_audit_draft": lint_and_audit_draft,
     "get_rag_statistics": get_rag_statistics,
+    "query_org_memory": query_org_memory,
 }
 
 

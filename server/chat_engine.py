@@ -86,8 +86,297 @@ HEAVY_DOC_TYPES = {"KH", "CTR", "NQ", "DA", "ĐA", "QC", "QDI", "PA", "BC_THANG"
 
 SESSION_TTL_SECONDS = 4 * 3600  # 4 giờ
 MAX_SESSIONS = 50
+RESTORE_HISTORY_TURNS = 8
+RECENT_HISTORY_WINDOW = 10
+MAX_RESTORED_MSG_CHARS = 1200
+MAX_ROLLING_SUMMARY_CHARS = 2400
 
 SESSIONS: Dict[str, Dict[str, Any]] = {}
+
+
+# ==============================================================================
+# TRÍ NHỚ PHIÊN BỀN VỮNG, NHẬN DIỆN CÁN BỘ & TELEMETRY
+# ==============================================================================
+
+_DISCLAIMER_LINE_RE = re.compile(
+    r"\*?\s*Lưu ý:\s*Cán bộ tham mưu chịu trách nhiệm toàn diện về tính chính xác.*?AI\.\s*\*?",
+    re.IGNORECASE | re.DOTALL,
+)
+_ZALO_FOOTER_RE = re.compile(
+    r"🤖\s*\*?\s*Trợ lý Chuyên viên ảo\s*[—\-]\s*VP Đảng uỷ xã Công Hải\s*\*?",
+    re.IGNORECASE,
+)
+
+
+def _is_secret_text(text: str) -> bool:
+    """Chốt chặn kiểm tra dấu hiệu văn bản MẬT trước khi khôi phục/tóm tắt/ghi telemetry."""
+    if not text:
+        return False
+    try:
+        from scripts.doc_reader import check_secret_document
+        is_sec, _ = check_secret_document(text)
+        return bool(is_sec)
+    except Exception:
+        return False
+
+
+def _clean_restored_reply(text: str) -> str:
+    """Loại bỏ disclaimer lặp lại và chân trang Zalo khi khôi phục hoặc tóm tắt lịch sử."""
+    cleaned = str(text or "")
+    cleaned = _DISCLAIMER_LINE_RE.sub("", cleaned)
+    cleaned = _ZALO_FOOTER_RE.sub("", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
+    if len(cleaned) > MAX_RESTORED_MSG_CHARS:
+        cleaned = cleaned[:MAX_RESTORED_MSG_CHARS].rstrip() + "..."
+    return cleaned
+
+
+def _restore_history_from_db(session_id: str) -> List[Dict[str, str]]:
+    """Khôi phục các lượt hội thoại gần nhất từ nhat_ky_hoi_thoai khi phiên mất khỏi RAM."""
+    if not session_id:
+        return []
+    try:
+        from server.services import db_service
+        rows = db_service.get_recent_session_history(session_id, limit=RESTORE_HISTORY_TURNS)
+    except Exception as ex:
+        logger.warning(f"Lỗi khôi phục lịch sử hội thoại cho phiên '{session_id}': {ex}")
+        return []
+
+    restored: List[Dict[str, str]] = []
+    for r in rows:
+        user_msg = str(r.get("message_text") or "").strip()
+        bot_reply = str(r.get("bot_reply") or "").strip()
+        att_names = str(r.get("attachment_names") or "").strip()
+
+        # Bỏ qua các lượt xoá lịch sử hoặc bị chặn độ MẬT
+        if bot_reply.startswith("🧹") or bot_reply.startswith("🔒"):
+            continue
+        if _is_secret_text(user_msg):
+            continue
+
+        if user_msg:
+            if att_names and "[Đính kèm:" not in user_msg:
+                user_msg = f"{user_msg}\n[Đính kèm: {att_names}]"
+            restored.append({"role": "user", "content": user_msg[:MAX_RESTORED_MSG_CHARS]})
+        if bot_reply:
+            clean_bot = _clean_restored_reply(bot_reply)
+            if clean_bot and not _is_secret_text(clean_bot):
+                restored.append({"role": "assistant", "content": clean_bot})
+
+    return restored
+
+
+def _update_rolling_summary(s: Dict[str, Any]) -> None:
+    """
+    Nén trượt các lượt hội thoại cũ hơn RECENT_HISTORY_WINDOW vào rolling_summary
+    để giữ ngữ cảnh xuyên suốt mà không làm phình token.
+    """
+    hist = s.get("history")
+    if not isinstance(hist, list) or len(hist) <= RECENT_HISTORY_WINDOW:
+        return
+
+    overflow = hist[:-RECENT_HISTORY_WINDOW]
+    s["history"] = hist[-RECENT_HISTORY_WINDOW:]
+
+    new_lines: List[str] = []
+    for item in overflow:
+        if not isinstance(item, dict):
+            continue
+        role = item.get("role", "user")
+        raw_content = str(item.get("content") or "")
+        if _is_secret_text(raw_content):
+            continue
+        content = _clean_restored_reply(raw_content) if role == "assistant" else raw_content.strip()
+        one_line = re.sub(r"\s+", " ", content).strip()
+        if not one_line:
+            continue
+        if len(one_line) > 220:
+            one_line = one_line[:220].rstrip() + "..."
+        label = "Cán bộ" if role == "user" else "Trợ lý"
+        new_lines.append(f"- {label}: {one_line}")
+
+    if new_lines:
+        existing_lines = [ln for ln in str(s.get("rolling_summary") or "").splitlines() if ln.strip()]
+        merged_lines = existing_lines + new_lines
+        while merged_lines and len("\n".join(merged_lines)) > MAX_ROLLING_SUMMARY_CHARS:
+            merged_lines.pop(0)
+        s["rolling_summary"] = "\n".join(merged_lines)
+
+    s["summary_turn_count"] = int(s.get("summary_turn_count") or 0) + len(overflow)
+
+
+def _build_cadre_identity_prompt(can_bo: Optional[Dict[str, Any]]) -> str:
+    """Tạo khối ngữ cảnh nhận diện chính danh người đang trao đổi để AI điều chỉnh góc nhìn tham mưu."""
+    if can_bo and isinstance(can_bo, dict):
+        ho_ten = str(can_bo.get("ho_ten") or "Cán bộ").strip()
+        chuc_vu = str(can_bo.get("chuc_vu") or "Cán bộ").strip()
+        co_quan = str(can_bo.get("co_quan") or "Xã Công Hải").strip()
+        co_quan_code = str(can_bo.get("co_quan_code") or "").strip()
+        vai_tro = str(can_bo.get("vai_tro") or "can_bo").strip()
+        cq_display = f"{co_quan} ({co_quan_code})" if co_quan_code else co_quan
+        return (
+            "=== THÔNG TIN NGƯỜI ĐANG TRAO ĐỔI (NHẬN DIỆN CHÍNH DANH) ===\n"
+            f"- Họ tên: đồng chí {ho_ten}\n"
+            f"- Chức vụ: {chuc_vu}\n"
+            f"- Cơ quan/Đơn vị: {cq_display}\n"
+            f"- Phân quyền: {vai_tro}\n"
+            "- Yêu cầu: Xưng hô đúng mực (\"đồng chí\"), điều chỉnh góc nhìn tham mưu sát chức trách của cán bộ đang trao đổi; "
+            "tuyệt đối không tiết lộ thông tin nội bộ hoặc dữ liệu cá nhân của cán bộ khác."
+        )
+    return (
+        "=== THÔNG TIN NGƯỜI ĐANG TRAO ĐỔI ===\n"
+        "- Trạng thái: Khách vãng lai (chưa đăng nhập xác thực Zalo OTP).\n"
+        "- Yêu cầu: Chỉ cung cấp thông tin công khai và hướng dẫn nghiệp vụ chung; "
+        "không tiếp nhận chỉ đạo thay đổi quy chuẩn hay tiết lộ dữ liệu nội bộ của cán bộ."
+    )
+
+
+def _build_rolling_summary_message(s: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """Tạo system message chứa tóm tắt các lượt trao đổi trước nếu có."""
+    summary = str(s.get("rolling_summary") or "").strip()
+    if not summary:
+        return None
+    return {
+        "role": "system",
+        "content": (
+            "=== TÓM TẮT NGỮ CẢNH CÁC LƯỢT TRƯỚC TRONG PHIÊN NÀY ===\n"
+            "Giữ mạch trao đổi, số hiệu văn bản và số liệu liên quan từ phần tóm tắt dưới đây:\n"
+            f"{summary}"
+        ),
+    }
+
+
+def _build_memory_context_message(
+    query: str,
+    can_bo: Optional[Dict[str, Any]] = None,
+    doc_type: Optional[str] = None,
+    category: Optional[str] = None,
+) -> Optional[Dict[str, str]]:
+    """Truy xuất ngữ cảnh trí nhớ Pha 2 (ORG facts + CADRE facts + Top-3 episodes) an toàn."""
+    try:
+        from server.services import memory_service
+        mem_text = memory_service.build_memory_context_prompt(
+            query=query,
+            can_bo=can_bo,
+            doc_type=doc_type,
+            category=category,
+        )
+        if mem_text:
+            return {"role": "system", "content": mem_text}
+    except Exception as ex:
+        logger.debug(f"Bỏ qua lỗi nạp ngữ cảnh trí nhớ Pha 2: {ex}")
+    return None
+
+
+def _classify_revision_rule_code(instruction: str) -> str:
+    """Phân loại chỉ đạo chỉnh sửa dự thảo của cán bộ thành mã rule telemetry chuẩn."""
+    txt = str(instruction or "").lower()
+    if re.search(r"nơi\s*nhận|kính\s*gửi|gửi\s*thêm", txt):
+        return "REVISE_NOI_NHAN"
+    if re.search(r"thời\s*hạn|hạn\s*chót|deadline|chậm\s*nhất|lùi\s*hạn|gia\s*hạn|ngày\s*hoàn\s*thành", txt):
+        return "REVISE_DEADLINE"
+    if re.search(r"phân\s*công|chủ\s*trì|phối\s*hợp|giao\s*cho|chuyển\s*cho|đổi\s*đơn\s*vị", txt):
+        return "REVISE_PHAN_CONG"
+    if re.search(r"thẩm\s*quyền|người\s*ký|chức\s*vụ|t/m|k/t|t/l|ký\s*thay|thừa\s*lệnh", txt):
+        return "REVISE_THAM_QUYEN"
+    if re.search(r"số\s*liệu|chỉ\s*tiêu|phần\s*trăm|%|ngân\s*sách|kinh\s*phí|tỷ\s*đồng|triệu\s*đồng|đảng\s*viên", txt):
+        return "REVISE_SO_LIEU"
+    if re.search(r"văn\s*phong|ngắn\s*gọn|dài\s*hơn|câu\s*chữ|diễn\s*đạt|giọng\s*văn|súc\s*tích", txt):
+        return "REVISE_VAN_PHONG"
+    return "REVISE_GENERAL"
+
+
+def _record_linter_telemetry(
+    res: Dict[str, Any],
+    doc_type: str,
+    session: Optional[Dict[str, Any]] = None,
+) -> None:
+    """Ghi nhận telemetry từ doc_linter (an toàn, không bao giờ chặn luồng người dùng)."""
+    if not isinstance(res, dict):
+        return
+    try:
+        from server.services import db_service
+
+        can_bo = (session or {}).get("can_bo")
+        is_trusted = 1 if can_bo else 0
+        vai_tro = str(can_bo.get("vai_tro") or "can_bo") if can_bo else "khach"
+        can_bo_id = can_bo.get("can_bo_id") if can_bo else None
+        sid = str((session or {}).get("_session_id") or "")
+
+        for fe in res.get("fix_events") or []:
+            if not isinstance(fe, dict) or not fe.get("code"):
+                continue
+            db_service.log_telemetry_event(
+                event_type="LINTER_FIX",
+                rule_code=str(fe["code"]),
+                doc_type=doc_type,
+                severity="info",
+                session_id=sid,
+                can_bo_id=can_bo_id,
+                vai_tro=vai_tro,
+                is_trusted=is_trusted,
+                detail={
+                    "count": int(fe.get("count") or 1),
+                    "message": str(fe.get("message") or "")[:300],
+                },
+            )
+
+        for w in res.get("warnings") or []:
+            if not isinstance(w, dict) or not w.get("code"):
+                continue
+            db_service.log_telemetry_event(
+                event_type="LINTER_WARN",
+                rule_code=str(w["code"]),
+                doc_type=doc_type,
+                severity=str(w.get("severity") or "warning"),
+                session_id=sid,
+                can_bo_id=can_bo_id,
+                vai_tro=vai_tro,
+                is_trusted=is_trusted,
+                detail={
+                    "field": str(w.get("field") or ""),
+                    "message": str(w.get("message") or "")[:300],
+                },
+            )
+    except Exception as ex:
+        logger.debug(f"Bỏ qua lỗi ghi telemetry doc_linter: {ex}")
+
+
+def _record_revise_telemetry(
+    session: Dict[str, Any],
+    wf: str,
+    doc_type: str,
+    instruction: str,
+    change_note: str,
+) -> None:
+    """Ghi nhận chỉ đạo sửa dự thảo của cán bộ phục vụ phân tích & tự cải tiến ở Pha 3."""
+    try:
+        from server.services import db_service
+
+        can_bo = session.get("can_bo")
+        is_trusted = 1 if can_bo else 0
+        vai_tro = str(can_bo.get("vai_tro") or "can_bo") if can_bo else "khach"
+        can_bo_id = can_bo.get("can_bo_id") if can_bo else None
+        sid = str(session.get("_session_id") or "")
+        rule_code = _classify_revision_rule_code(instruction)
+
+        db_service.log_telemetry_event(
+            event_type="CHAT_REVISE",
+            rule_code=rule_code,
+            doc_type=doc_type,
+            severity="info",
+            session_id=sid,
+            can_bo_id=can_bo_id,
+            vai_tro=vai_tro,
+            is_trusted=is_trusted,
+            detail={
+                "workflow": wf,
+                "instruction": str(instruction or "")[:500],
+                "change_note": str(change_note or "")[:500],
+            },
+        )
+    except Exception as ex:
+        logger.debug(f"Bỏ qua lỗi ghi telemetry _revise: {ex}")
 
 
 # ==============================================================================
@@ -118,6 +407,8 @@ def _sync_session_to_db(session_id: str, s: Dict[str, Any]) -> None:
             attachments=s.get("attachments", []),
             pending=s.get("pending"),
             awaiting=s.get("awaiting"),
+            rolling_summary=s.get("rolling_summary", ""),
+            summary_turn_count=int(s.get("summary_turn_count") or 0),
         )
     except Exception as ex:
         logger.warning(f"Lỗi đồng bộ session state vào SQLite: {ex}")
@@ -126,34 +417,46 @@ def _sync_session_to_db(session_id: str, s: Dict[str, Any]) -> None:
 def get_session(session_id: Optional[str]) -> Tuple[str, Dict[str, Any]]:
     _cleanup_old_sessions()
     now_ts = datetime.now().timestamp()
+    provided_sid = bool(session_id)
     if not session_id or session_id not in SESSIONS:
         session_id = session_id or uuid.uuid4().hex
         persisted = None
-        if session_id:
+        restored_history: List[Dict[str, str]] = []
+        if provided_sid:
             try:
                 from server.services import db_service
                 persisted = db_service.get_chat_session_state(session_id)
             except Exception:
                 persisted = None
+            restored_history = _restore_history_from_db(session_id)
 
         if persisted:
             SESSIONS[session_id] = {
-                "history": [],
+                "history": restored_history,
+                "rolling_summary": persisted.get("rolling_summary", "") or "",
+                "summary_turn_count": int(persisted.get("summary_turn_count") or 0),
                 "attachments": persisted.get("attachments", []),
                 "pending": persisted.get("pending"),
                 "awaiting": persisted.get("awaiting"),
                 "last_active": now_ts,
+                "_session_id": session_id,
             }
         else:
             SESSIONS[session_id] = {
-                "history": [],
+                "history": restored_history,
+                "rolling_summary": "",
+                "summary_turn_count": 0,
                 "attachments": [],
                 "pending": None,
                 "awaiting": None,
                 "last_active": now_ts,
+                "_session_id": session_id,
             }
     else:
         SESSIONS[session_id]["last_active"] = now_ts
+        SESSIONS[session_id]["_session_id"] = session_id
+        SESSIONS[session_id].setdefault("rolling_summary", "")
+        SESSIONS[session_id].setdefault("summary_turn_count", 0)
         if not SESSIONS[session_id].get("attachments"):
             try:
                 from server.services import db_service
@@ -203,6 +506,8 @@ def clear_session_history(session_id: str, delete_logs_in_db: bool = True) -> bo
     else:
         _, s = get_session(session_id)
     s["history"] = []
+    s["rolling_summary"] = ""
+    s["summary_turn_count"] = 0
     s["attachments"] = []
     s["pending"] = None
     s["awaiting"] = None
@@ -271,6 +576,7 @@ def _download_url(abs_path: str) -> str:
 
 def _reply(session: Dict[str, Any], text: str, **extra) -> Dict[str, Any]:
     session["history"].append({"role": "assistant", "content": text[:2000]})
+    _update_rolling_summary(session)
     out = {"reply": text, "actions": [], "files": [], "preview": []}
     out.update(extra)
     return out
@@ -407,12 +713,15 @@ DRAFT_SYSTEM_PROMPT = _build_draft_system_prompt()
 def _apply_doc_linter(
     payload: Optional[Dict[str, Any]],
     source_text: str = "",
+    session: Optional[Dict[str, Any]] = None,
+    emit_telemetry: bool = True,
 ) -> Tuple[Optional[Dict[str, Any]], List[str], Dict[str, Any]]:
     """
     Gọi `server.services.doc_linter.lint_and_fix_payload()` để:
       - Âm thầm auto-fix lỗi thể thức/chính tả Tầng 1 (oà/uỷ/uý, bỏ 'V/v', xoá kinh_gui thừa...).
       - Trả về các cảnh báo nghiệp vụ thực sự cần cán bộ lưu tâm (BI_THAY_THE, sót cấp huyện,
         Deadline rơi cuối tuần/quá khứ, Numeric Audit).
+      - Ghi nhận telemetry khi `emit_telemetry=True`.
     """
     if not isinstance(payload, dict):
         return payload, [], {}
@@ -423,6 +732,8 @@ def _apply_doc_linter(
         fixed = res.get("payload") if isinstance(res.get("payload"), dict) else payload
         warnings = list(res.get("warnings") or [])
         numeric_audit = res.get("numeric_audit") if isinstance(res.get("numeric_audit"), dict) else {}
+        if emit_telemetry:
+            _record_linter_telemetry(res, str(fixed.get("doc_type") or ""), session=session)
         return fixed, warnings, numeric_audit
     except ImportError:
         logger.debug("server.services.doc_linter chưa khả dụng, bỏ qua bước lint nâng cao.")
@@ -871,10 +1182,22 @@ async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[
         )
 
     draft_sys_prompt = _build_draft_system_prompt()
+    identity_prompt = _build_cadre_identity_prompt(s.get("can_bo"))
     messages = [
-        {"role": "system", "content": f"{draft_sys_prompt}\n\n{knowledge_context}"},
-        {"role": "user", "content": f"Yêu cầu của cán bộ:\n{context_text}"},
+        {"role": "system", "content": f"{draft_sys_prompt}\n\n{knowledge_context}\n\n{identity_prompt}"},
     ]
+    mem_msg = _build_memory_context_message(
+        message,
+        can_bo=s.get("can_bo"),
+        doc_type=detected_type,
+        category="DRAFT_STYLE",
+    )
+    if mem_msg:
+        messages.append(mem_msg)
+    summary_msg = _build_rolling_summary_message(s)
+    if summary_msg:
+        messages.append(summary_msg)
+    messages.append({"role": "user", "content": f"Yêu cầu của cán bộ:\n{context_text}"})
     res = await default_ai_client.call_chat_async(messages, temperature=0.2, max_tokens=8192, json_mode=True)
     out = res.get("data") if isinstance(res.get("data"), dict) else {}
     doc_payload = out.get("doc_payload")
@@ -887,7 +1210,7 @@ async def _draft_party_document(s: Dict[str, Any], message: str, new_atts: List[
     doc_payload["doc_type"] = doc_type
 
     # Chạy hậu kiểm doc_linter trước khi preview
-    doc_payload, lint_warnings, numeric_audit = _apply_doc_linter(doc_payload, source_text=context_text)
+    doc_payload, lint_warnings, numeric_audit = _apply_doc_linter(doc_payload, source_text=context_text, session=s)
     if out.get("tasks_5_ro") and isinstance(out["tasks_5_ro"], list):
         doc_payload["_tasks_5_ro"] = out["tasks_5_ro"]
 
@@ -982,13 +1305,13 @@ async def _run_workflow(s: Dict[str, Any], wf: str, message: str, params: Dict[s
     if wf == "wf4_tham_dinh":
         for key in ("du_thao_hoan_chinh_payload", "cv_lay_y_kien_btv_payload", "bc_tham_dinh_payload"):
             if isinstance(data.get(key), dict):
-                fixed, warns, num_aud = _apply_doc_linter(data[key], source_text=input_text)
+                fixed, warns, num_aud = _apply_doc_linter(data[key], source_text=input_text, session=s)
                 data[key] = fixed
                 collected_warnings.extend(warns)
                 if num_aud and not merged_numeric_audit:
                     merged_numeric_audit = num_aud
     else:
-        fixed, warns, num_aud = _apply_doc_linter(data["document_payload"], source_text=input_text)
+        fixed, warns, num_aud = _apply_doc_linter(data["document_payload"], source_text=input_text, session=s)
         data["document_payload"] = fixed
         collected_warnings.extend(warns)
         merged_numeric_audit = num_aud
@@ -1035,9 +1358,10 @@ async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
         new_payload = out.get("doc_payload")
         if isinstance(new_payload, dict):
             new_payload["doc_type"] = _normalize_doc_type(new_payload.get("doc_type", current_data.get("doc_type", "CV")))
-            new_payload, warns, num_aud = _apply_doc_linter(new_payload, source_text=source_text)
+            new_payload, warns, num_aud = _apply_doc_linter(new_payload, source_text=source_text, session=s)
             pending["data"] = new_payload
             note = out.get("summary") or "Đã cập nhật dự thảo theo chỉ đạo của đồng chí."
+            _record_revise_telemetry(s, wf, str(new_payload.get("doc_type") or ""), instruction, note)
             linter_notice = _format_linter_notices(warns, num_aud)
             return _reply(
                 s,
@@ -1065,7 +1389,7 @@ async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
     if pending["data"].get("_source_docx_path") and not new_data.get("_source_docx_path"):
         new_data["_source_docx_path"] = pending["data"]["_source_docx_path"]
     if wf != "wf4_tham_dinh" and isinstance(new_data.get("document_payload"), dict):
-        fixed, warns, num_aud = _apply_doc_linter(new_data["document_payload"], source_text=source_text)
+        fixed, warns, num_aud = _apply_doc_linter(new_data["document_payload"], source_text=source_text, session=s)
         new_data["document_payload"] = fixed
         if warns:
             new_data["_linter_warnings"] = warns
@@ -1074,6 +1398,12 @@ async def _revise(s: Dict[str, Any], instruction: str) -> Dict[str, Any]:
 
     pending["data"] = new_data
     note = out.get("ghi_chu_thay_doi") or "Đã cập nhật dự thảo."
+    rev_doc_type = ""
+    if isinstance(new_data.get("document_payload"), dict):
+        rev_doc_type = str(new_data["document_payload"].get("doc_type") or "")
+    elif wf == "wf4_tham_dinh" and isinstance(new_data.get("thong_tin_du_thao"), dict):
+        rev_doc_type = str(new_data["thong_tin_du_thao"].get("loai_van_ban") or "")
+    _record_revise_telemetry(s, wf, rev_doc_type, instruction, note)
     return _reply(
         s,
         f"✏️ **Đã chỉnh sửa:** {note}\n\nĐồng chí xem lại dự thảo bên dưới, nếu đồng ý thì chọn thao tác xuất Word.",
@@ -1339,7 +1669,7 @@ def _confirm(s: Dict[str, Any], include_bc_tham_dinh: bool = False) -> Dict[str,
 
     files = []
     if wf == "party_doc":
-        fixed_data, _, _ = _apply_doc_linter(data, source_text=source_text)
+        fixed_data, _, _ = _apply_doc_linter(data, source_text=source_text, session=s, emit_telemetry=False)
         data = fixed_data or data
         path = export_party_document(data)
         doc_type_label = data.get("doc_type", "CV")
@@ -1357,7 +1687,7 @@ def _confirm(s: Dict[str, Any], include_bc_tham_dinh: bool = False) -> Dict[str,
         # Hậu kiểm lần cuối trước khi xuất Word
         for key in ("du_thao_hoan_chinh_payload", "cv_lay_y_kien_btv_payload", "bc_tham_dinh_payload"):
             if isinstance(data.get(key), dict):
-                fixed, _, _ = _apply_doc_linter(data[key], source_text=source_text)
+                fixed, _, _ = _apply_doc_linter(data[key], source_text=source_text, session=s, emit_telemetry=False)
                 data[key] = fixed
 
         source_docx = data.get("_source_docx_path")
@@ -1374,7 +1704,7 @@ def _confirm(s: Dict[str, Any], include_bc_tham_dinh: bool = False) -> Dict[str,
                 continue
             files.append({"label": labels.get(key, key), "name": Path(path).name, "url": _download_url(path)})
     else:
-        fixed_payload, _, _ = _apply_doc_linter(data["document_payload"], source_text=source_text)
+        fixed_payload, _, _ = _apply_doc_linter(data["document_payload"], source_text=source_text, session=s, emit_telemetry=False)
         data["document_payload"] = fixed_payload or data["document_payload"]
         gen = {
             "wf1_tong_hop_bao_cao": generate_weekly_report_docx,
@@ -1657,11 +1987,16 @@ async def _run_agentic_tool_loop(
 async def _chat(s: Dict[str, Any], message: str) -> Dict[str, Any]:
     core_rules = get_core_rules()
     local_facts = get_local_knowledge_summary()
-    msgs = [{"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\n{core_rules}\n\n{local_facts}"}]
+    identity_prompt = _build_cadre_identity_prompt(s.get("can_bo"))
+    msgs = [{"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\n{core_rules}\n\n{local_facts}\n\n{identity_prompt}"}]
 
     # 1. Truy xuất RAG nền tảng
     rag_msgs, citations, _ = _build_rag_context_messages(message, s.get("history", []))
     msgs.extend(rag_msgs)
+
+    mem_msg = _build_memory_context_message(message, can_bo=s.get("can_bo"))
+    if mem_msg:
+        msgs.append(mem_msg)
 
     # 2. Agentic Multi-Step Tool-Calling (tối đa 3 vòng) cho câu hỏi đa nguồn / CSDL nghiệp vụ
     tool_msgs, tool_citations, tools_used = await _run_agentic_tool_loop(message, s.get("history", []))
@@ -1674,6 +2009,9 @@ async def _chat(s: Dict[str, Any], message: str) -> Dict[str, Any]:
     if new_atts:
         att_text = "\n\n".join(f"=== TỆP: {a['name']} ===\n{a['text']}" for a in new_atts)[:MAX_CHAT_ATTACH_CHARS]
         msgs.append({"role": "system", "content": f"Cán bộ đã đính kèm các tệp sau, dùng để trả lời nếu liên quan:\n\n{att_text}"})
+    summary_msg = _build_rolling_summary_message(s)
+    if summary_msg:
+        msgs.append(summary_msg)
     msgs.extend(s["history"][-10:])
     res = await default_ai_client.call_chat_async(msgs, temperature=0.3, max_tokens=2000, json_mode=False)
 
@@ -1740,10 +2078,15 @@ async def handle_chat(
     action: str = "",
     token: Optional[str] = None,
     attachment_ids: Optional[List[str]] = None,
+    can_bo: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     session_id, s = get_session(session_id)
     message = (message or "").strip()
     action = (action or "").strip()
+
+    if can_bo and isinstance(can_bo, dict):
+        s["authenticated"] = True
+        s["can_bo"] = can_bo
 
     if attachment_ids:
         att_id_set = set(attachment_ids)
@@ -2115,10 +2458,15 @@ async def handle_chat_stream(
         if intent == "tro_chuyen":
             core_rules = get_core_rules()
             local_facts = get_local_knowledge_summary()
-            msgs = [{"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\n{core_rules}\n\n{local_facts}"}]
+            identity_prompt = _build_cadre_identity_prompt(s.get("can_bo"))
+            msgs = [{"role": "system", "content": f"{CHAT_SYSTEM_PROMPT}\n\n{core_rules}\n\n{local_facts}\n\n{identity_prompt}"}]
 
             rag_msgs, citations, _ = _build_rag_context_messages(message, s.get("history", []))
             msgs.extend(rag_msgs)
+
+            mem_msg = _build_memory_context_message(message, can_bo=s.get("can_bo"))
+            if mem_msg:
+                msgs.append(mem_msg)
 
             # Kích hoạt Agentic Multi-Step Tool-Calling (tối đa 3 vòng) nếu câu hỏi cần dữ liệu đa nguồn
             tool_msgs, tool_citations, tools_used = await _run_agentic_tool_loop(message, s.get("history", []))
@@ -2130,6 +2478,9 @@ async def handle_chat_stream(
             if new_atts:
                 att_text = "\n\n".join(f"=== TỆP: {a['name']} ===\n{a['text']}" for a in new_atts)[:MAX_CHAT_ATTACH_CHARS]
                 msgs.append({"role": "system", "content": f"Cán bộ đã đính kèm các tệp sau, dùng để trả lời nếu liên quan:\n\n{att_text}"})
+            summary_msg = _build_rolling_summary_message(s)
+            if summary_msg:
+                msgs.append(summary_msg)
             msgs.extend(s["history"][-10:])
 
             unique_citations = []

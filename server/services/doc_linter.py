@@ -77,9 +77,9 @@ _CAP_HUYEN_REPLACEMENTS = [
     (re.compile(r"\b(?:HĐND|Hội\s+đồng\s+nhân\s+dân)\s+huyện\s+Thuận\s+Bắc\b(?!\s*\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "HĐND xã Công Hải"),
     (re.compile(r"\bHuyện\s+u[ỷy]\s+Thuận\s+Bắc\b(?!\s*\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "Đảng uỷ xã Công Hải"),
     (re.compile(r"\bhuyện\s+Thuận\s+Bắc\b(?!\s*\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "xã Công Hải"),
-    (re.compile(r"\b(?:UBND|U[ỷy]\s+ban\s+nhân\s+dân)\s+huyện\b(?!\s*\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "UBND xã"),
-    (re.compile(r"\b(?:HĐND|Hội\s+đồng\s+nhân\s+dân)\s+huyện\b(?!\s*\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "HĐND xã"),
-    (re.compile(r"\bHuyện\s+u[ỷy]\b(?!\s*\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "Đảng uỷ xã"),
+    (re.compile(r"\b(?:UBND|U[ỷy]\s+ban\s+nhân\s+dân)\s+huyện\b(?!\s*(?:Thuận\s+Bắc\s*)?\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "UBND xã"),
+    (re.compile(r"\b(?:HĐND|Hội\s+đồng\s+nhân\s+dân)\s+huyện\b(?!\s*(?:Thuận\s+Bắc\s*)?\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "HĐND xã"),
+    (re.compile(r"\bHuyện\s+u[ỷy]\b(?!\s*(?:Thuận\s+Bắc\s*)?\(?\s*(?:cũ|trước\s+sáp\s+nhập))", re.IGNORECASE), "Đảng uỷ xã"),
 ]
 
 
@@ -462,6 +462,7 @@ def lint_and_fix_payload(
     """
     fixed = copy.deepcopy(payload) if isinstance(payload, dict) else {}
     auto_fixes: List[str] = []
+    fix_events: List[Dict[str, Any]] = []
     warnings: List[Dict[str, Any]] = []
 
     raw_type = str(fixed.get("doc_type") or "CV").strip()
@@ -513,7 +514,9 @@ def lint_and_fix_payload(
             fixed[list_field] = new_list
 
     if spelling_changed:
-        auto_fixes.append("Chuẩn hoá chính tả Khối Đảng (oà, uỷ, uý).")
+        msg = "Chuẩn hoá chính tả Khối Đảng (oà, uỷ, uý)."
+        auto_fixes.append(msg)
+        fix_events.append({"code": "PARTY_SPELLING", "count": 1, "message": msg})
 
     # 1.2 Tự gỡ tiền tố "V/v " ở trich_yeu nếu doc_type == "CV"
     if doc_type == "CV" and isinstance(fixed.get("trich_yeu"), str):
@@ -521,14 +524,18 @@ def lint_and_fix_payload(
         new_ty = re.sub(r"^\s*v\s*/\s*v\s*[:\-]?\s*", "", old_ty, flags=re.IGNORECASE).strip()
         if new_ty != old_ty:
             fixed["trich_yeu"] = new_ty
-            auto_fixes.append("Gỡ tiền tố 'V/v' trong trích yếu Công văn.")
+            msg = "Gỡ tiền tố 'V/v' trong trích yếu Công văn."
+            auto_fixes.append(msg)
+            fix_events.append({"code": "CV_REMOVE_VV", "count": 1, "message": msg})
 
-    # 1.3 Tự xoá kinh_gui nếu doc_type không thuộc {"CV", "TTr"}
-    if doc_type not in {"CV", "TTr"}:
+    # 1.3 Tự xoá kinh_gui nếu doc_type không thuộc {"CV", "TTr", "GM"}
+    if doc_type not in {"CV", "TTr", "TTR", "GM"}:
         kg = fixed.get("kinh_gui")
         if kg:
             fixed["kinh_gui"] = []
-            auto_fixes.append(f"Xoá khối Kính gửi không phù hợp với thể loại {doc_type}.")
+            msg = f"Xoá khối Kính gửi không phù hợp với thể loại {doc_type}."
+            auto_fixes.append(msg)
+            fix_events.append({"code": "INVALID_KINH_GUI", "count": 1, "message": msg})
 
     # 1.4 Chuẩn hoá ngày tháng trong thân bài (noi_dung & phu_luc) sang dd/mm/yyyy
     date_fix_count = 0
@@ -550,7 +557,9 @@ def lint_and_fix_payload(
                     new_list.append(item)
             fixed[body_field] = new_list
     if date_fix_count > 0:
-        auto_fixes.append(f"Chuẩn hoá {date_fix_count} mốc ngày tháng thân bài sang dạng số dd/mm/yyyy.")
+        msg = f"Chuẩn hoá {date_fix_count} mốc ngày tháng thân bài sang dạng số dd/mm/yyyy."
+        auto_fixes.append(msg)
+        fix_events.append({"code": "BODY_DATE_FORMAT", "count": date_fix_count, "message": msg})
 
     # 1.5 Kiểm tra không còn 'VĂN PHÒNG ĐẢNG UỶ' trong dòng thẩm quyền chữ ký / cơ quan ban hành VPĐU
     tq = str(fixed.get("tham_quyen") or "").strip()
@@ -563,7 +572,9 @@ def lint_and_fix_payload(
             fixed["chuc_vu"] = ""
         else:
             fixed["tham_quyen"] = "K/T CHÁNH VĂN PHÒNG"
-        auto_fixes.append("Sửa thẩm quyền ký Văn phòng (loại bỏ 'VĂN PHÒNG ĐẢNG UỶ' trên chức danh ký).")
+        msg = "Sửa thẩm quyền ký Văn phòng (loại bỏ 'VĂN PHÒNG ĐẢNG UỶ' trên chức danh ký)."
+        auto_fixes.append(msg)
+        fix_events.append({"code": "VPDU_SIGNATURE_AUTH", "count": 1, "message": msg})
 
     cq_ct = str(fixed.get("co_quan_cap_tren") or "").strip()
     cq_bh = str(fixed.get("co_quan_ban_hanh") or "").strip()
@@ -571,7 +582,9 @@ def lint_and_fix_payload(
         r"^VĂN\s+PHÒNG\s+ĐẢNG\s+U[ỶY]$", cq_bh, re.IGNORECASE
     ):
         fixed["co_quan_ban_hanh"] = "VĂN PHÒNG"
-        auto_fixes.append("Sửa tên cơ quan ban hành Văn phòng thành 'VĂN PHÒNG'.")
+        msg = "Sửa tên cơ quan ban hành Văn phòng thành 'VĂN PHÒNG'."
+        auto_fixes.append(msg)
+        fix_events.append({"code": "VPDU_AGENCY_HEADER", "count": 1, "message": msg})
 
     # 1.6 Tự sửa im lặng cụm từ sót cấp huyện (không xuất cảnh báo/giải trình thừa)
     cap_huyen_fix_count = 0
@@ -600,7 +613,9 @@ def lint_and_fix_payload(
                     new_list.append(item)
             fixed[list_field] = new_list
     if cap_huyen_fix_count > 0:
-        auto_fixes.append(f"Tự sửa {cap_huyen_fix_count} chỗ còn sót cụm từ cấp huyện.")
+        msg = f"Tự sửa {cap_huyen_fix_count} chỗ còn sót cụm từ cấp huyện."
+        auto_fixes.append(msg)
+        fix_events.append({"code": "CAP_HUYEN_RESIDUAL", "count": cap_huyen_fix_count, "message": msg})
 
     # ------------------------------------------------------------------
     # CẢNH BÁO XÁC ĐỊNH (DETERMINISTIC WARNINGS)
@@ -667,6 +682,7 @@ def lint_and_fix_payload(
     return {
         "payload": fixed,
         "auto_fixes": auto_fixes,
+        "fix_events": fix_events,
         "warnings": warnings,
         "numeric_audit": numeric_audit,
         "passed": not has_blocking_error,
@@ -826,3 +842,76 @@ def build_standard_docx_filename(
         joined_body = f"{prefix} du thao {cq_tag}"
 
     return f"{joined_body}.docx"
+
+
+def record_lint_telemetry(
+    lint_result: Dict[str, Any],
+    doc_type: str = "",
+    session_id: str = "antigravity_local",
+    vai_tro: str = "admin_antigravity",
+    is_trusted: int = 1,
+) -> int:
+    """
+    Ghi nhận kết quả hậu kiểm (`fix_events` và `warnings`) từ `lint_and_fix_payload()`
+    vào bảng `agent_telemetry_events` để phục vụ vòng lặp tự học Sleep-Time Compute.
+    Hoàn toàn an toàn (nuốt ngoại lệ để không bao giờ làm hỏng luồng xuất Word).
+    """
+    if not isinstance(lint_result, dict):
+        return 0
+    fix_events = lint_result.get("fix_events") or []
+    warnings = lint_result.get("warnings") or []
+    if not fix_events and not warnings:
+        return 0
+
+    try:
+        from server.services import db_service
+    except Exception as ex:
+        logger.debug(f"[doc_linter] Không thể nạp db_service để ghi telemetry: {ex}")
+        return 0
+
+    clean_dt = str(doc_type or (lint_result.get("payload") or {}).get("doc_type") or "").strip().upper()
+    logged = 0
+
+    for ev in fix_events:
+        if not isinstance(ev, dict):
+            continue
+        try:
+            db_service.log_telemetry_event(
+                event_type="LINTER_FIX",
+                rule_code=str(ev.get("code") or "LINTER_AUTO_FIX"),
+                doc_type=clean_dt,
+                severity="info",
+                session_id=session_id,
+                vai_tro=vai_tro,
+                is_trusted=is_trusted,
+                detail={
+                    "count": int(ev.get("count") or 1),
+                    "message": str(ev.get("message") or "")[:300],
+                },
+            )
+            logged += 1
+        except Exception as ex:
+            logger.debug(f"[doc_linter] Lỗi ghi telemetry LINTER_FIX: {ex}")
+
+    for warn in warnings:
+        if not isinstance(warn, dict):
+            continue
+        try:
+            db_service.log_telemetry_event(
+                event_type="LINTER_WARN",
+                rule_code=str(warn.get("code") or "LINTER_WARNING"),
+                doc_type=clean_dt,
+                severity=str(warn.get("severity") or "warning"),
+                session_id=session_id,
+                vai_tro=vai_tro,
+                is_trusted=is_trusted,
+                detail={
+                    "field": str(warn.get("field") or ""),
+                    "message": str(warn.get("message") or "")[:300],
+                },
+            )
+            logged += 1
+        except Exception as ex:
+            logger.debug(f"[doc_linter] Lỗi ghi telemetry LINTER_WARN: {ex}")
+
+    return logged

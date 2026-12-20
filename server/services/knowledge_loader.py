@@ -24,7 +24,7 @@ REFERENCES_DIR = BASE_DIR / "references"
 LOCAL_KNOWLEDGE_FILE = REFERENCES_DIR / "tong_quan_xa_cong_hai.md"
 
 MAX_SKILL_CHARS = 28000
-MAX_LOCAL_KNOWLEDGE_CHARS = 18000
+MAX_LOCAL_KNOWLEDGE_CHARS = 26000
 
 # Bộ nhớ đệm cache kèm mtime để tự động nạp lại khi tệp nguồn được cập nhật
 _SKILL_CACHE: Dict[str, Tuple[float, str]] = {}
@@ -79,6 +79,11 @@ _FALLBACK_LOCAL_KNOWLEDGE = """=== TRI THỨC & SỐ LIỆU ĐỊA PHƯƠNG CHÍ
   2. Năng lượng tái tạo (tổ hợp quy hoạch 758 MW: 108 MW đang vận hành, 650 MW quy hoạch mới).
   3. Khai thác, chế biến khoáng sản đá xây dựng chất lượng cao (núi Giác Lan, Cô Lô, Tây Kà Rôm).
   4. Nông nghiệp ứng dụng công nghệ cao thích ứng biến đổi khí hậu (điều, xoài, mít, mãng cầu).
+- MÔ HÌNH KHÔNG GIAN QUY HOẠCH CHUNG ĐẾN NĂM 2050 ("01 Trung tâm – 02 Hành lang – 03 Phân vùng"):
+  + 01 Trung tâm: Hiệp Kiết – Kà Rôm (~50 ha, hành chính, dịch vụ, logistics).
+  + 02 Hành lang: Bắc – Nam (QL1, Cao tốc, Đường sắt tốc độ cao) và Đông – Tây/Ven biển (ĐT.702 – ĐT.706).
+  + 03 Phân vùng: Phía Tây (5.136,20 ha: Phước Chiến, Ma Trai, Động Thông — sinh thái rừng, hồ Sông Trâu 800 ha, NLTT 758 MW, văn hoá Raglai); Trung tâm (2.223,23 ha: Kà Rôm, Suối Vang, Suối Giếng, Hiệp Kiết — hành chính, KCN Công Hải 50 ha); Phía Đông (5.059,53 ha: Bình Tiên — kinh tế biển, du lịch 439 ha, VQG Núi Chúa 4.976,04 ha).
+  + Cân bằng đất đai: Đất nông nghiệp 87,98% (2025) -> 78,23% (2035) -> 73,99% (2050); Đất phi nông nghiệp 11,76% -> 17,34% -> 20,59%.
 - CHUYỂN ĐỔI SỐ & ĐỀ ÁN 06 (BAN CHỈ ĐẠO 57):
   + Trung tâm Phục vụ Hành chính công xã đặt tại Nhà Văn hoá thôn Ba Hồ (cũ) thuộc thôn Kà Rôm.
   + Dịch vụ công trực tuyến trên 85%; Sổ tay đảng viên điện tử 100% tổ chức Đảng.
@@ -186,8 +191,25 @@ def _condense_sections(text: str, max_chars: int) -> str:
         # Không có heading cấp 2 -> cắt theo ranh giới đoạn
         return _trim_at_paragraph_boundary(text, max_chars)
 
-    # Phân bổ ngân sách ưu tiên: giữ nguyên mở đầu + các mục chính, cắt bớt phần ví dụ dài hoặc mục phụ
-    example_markers = ("ví dụ", "mẫu tham khảo", "mẫu hoàn chỉnh", "ví dụ minh hoạ", "ví dụ minh họa")
+    # Phân bổ ngân sách ưu tiên: giữ nguyên mở đầu + các mục chính, cắt bớt phần ví dụ dài hoặc mục thời vụ
+    example_markers = (
+        "ví dụ",
+        "mẫu tham khảo",
+        "mẫu hoàn chỉnh",
+        "ví dụ minh hoạ",
+        "ví dụ minh họa",
+        "9 tháng đầu năm",
+    )
+    # Nếu một mục ## quá lớn (VD: mục III chứa cả số liệu 9 tháng lẫn Quy hoạch chung 2050)
+    # thì tách thêm theo ### để ưu tiên giữ trọn phần Quy hoạch chung dài hạn trước mục thời vụ.
+    expanded_sections = []
+    for sec in sections:
+        if len(sec) > 5500 and re.search(r"(?m)^###\s+", sec):
+            sub_parts = re.split(r"(?m)(?=^###\s+)", sec)
+            expanded_sections.extend(sub_parts)
+        else:
+            expanded_sections.append(sec)
+    sections = expanded_sections
     core_sections = []
     example_sections = []
     for idx, sec in enumerate(sections):

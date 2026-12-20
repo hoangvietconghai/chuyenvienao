@@ -33,6 +33,67 @@ from server.logger import get_logger
 
 logger = get_logger("ai_connector")
 
+# Danh sách mô hình Gemini đang hoạt động ổn định (đã loại bỏ gemini-2.0-flash & gemini-1.5-flash trả 404)
+GEMINI_CHAT_FALLBACK_MODELS: Tuple[str, ...] = (
+    "gemini-3.5-flash-lite",
+    "gemini-2.5-flash-lite",
+    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+)
+
+GEMINI_VISION_FALLBACK_MODELS: Tuple[str, ...] = (
+    "gemini-2.5-flash",
+    "gemini-2.5-flash-lite",
+    "gemini-3.5-flash-lite",
+)
+
+# Từ khoá dấu hiệu câu hỏi cần tra cứu Internet / văn bản pháp luật thời sự ngoài kho nội bộ
+_WEB_SEARCH_TRIGGER_KEYWORDS: Tuple[str, ...] = (
+    "mới nhất", "hiện nay", "hiện hành", "tra cứu mạng", "tìm trên mạng", "internet", "google",
+    "tin tức", "thời sự", "thời tiết", "tỷ giá", "giá cả", "luật ", "nghị định", "thông tư",
+    "quy định mới", "chính sách mới", "hướng dẫn của trung ương", "bộ nội vụ", "chính phủ",
+    "quốc hội", "bộ chính trị", "ban bí thư", "tỉnh khánh hoà mới", "cập nhật năm",
+)
+
+# Dấu hiệu tác vụ nội bộ thuần túy (đã nạp RAG/soạn thảo văn bản) không cần gọi Google Search Grounding
+_INTERNAL_ONLY_HINTS: Tuple[str, ...] = (
+    "soạn thảo", "dự thảo", "thẩm định", "xuất word", "chỉnh sửa văn bản",
+    "tóm tắt văn bản đính kèm", "báo cáo tuần", "báo cáo tháng", "công văn giao việc",
+)
+
+
+def should_enable_web_search(messages: List[Dict[str, str]], json_mode: bool = False) -> bool:
+    """
+    Quyết định thông minh có kích hoạt Google Search Grounding hay không:
+    - Tắt khi ENABLE_WEB_SEARCH=False hoặc json_mode=True (tránh xung đột định dạng & tiết kiệm quota).
+    - Chỉ bật khi câu hỏi cuối cùng của người dùng thực sự có nhu cầu tra cứu thông tin thời sự/pháp luật ngoài kho nội bộ.
+    """
+    if not ENABLE_WEB_SEARCH or json_mode:
+        return False
+
+    last_user_text = ""
+    for m in reversed(messages or []):
+        if m.get("role") == "user":
+            content = m.get("content", "")
+            if isinstance(content, list):
+                last_user_text = " ".join(
+                    str(p.get("text", "")) for p in content if isinstance(p, dict)
+                )
+            else:
+                last_user_text = str(content or "")
+            break
+
+    low = last_user_text.strip().lower()
+    if not low or len(low) < 8:
+        return False
+
+    # Nếu câu hỏi chủ yếu là soạn thảo/thẩm định nội bộ và không yêu cầu rõ tra cứu mạng -> tắt Grounding
+    explicit_web = any(k in low for k in ("tra cứu mạng", "tìm trên mạng", "internet", "google", "mới nhất", "thời sự", "tin tức"))
+    if not explicit_web and any(h in low for h in _INTERNAL_ONLY_HINTS):
+        return False
+
+    return any(k in low for k in _WEB_SEARCH_TRIGGER_KEYWORDS)
+
 
 def extract_clean_json(text: str) -> str:
     """
@@ -668,12 +729,14 @@ class DeepSeekClient:
         )
         active_base = self.gemini_base_url if primary_provider == "gemini" else self.deepseek_base_url
 
-        # Danh sách model thử nghiệm cho Gemini (nếu model mới 3.5 chưa sẵn sàng thì thử 3.1, 2.5, 2.0)
+        # Danh sách model Gemini hợp lệ (ưu tiên model đang chọn, loại bỏ 2.0-flash / 1.5-flash đã ngừng hỗ trợ 404)
         gemini_candidate_models = [selected_model]
         if primary_provider == "gemini":
-            for alt in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
+            for alt in GEMINI_CHAT_FALLBACK_MODELS:
                 if alt not in gemini_candidate_models:
                     gemini_candidate_models.append(alt)
+
+        use_web_search = should_enable_web_search(messages, json_mode=json_mode)
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             last_error = None
@@ -686,16 +749,37 @@ class DeepSeekClient:
             for attempt_model in (gemini_candidate_models if primary_provider == "gemini" else [selected_model]):
                 try:
                     if primary_provider == "gemini":
-                        raw_content, usage, _ = await self._execute_gemini_native_call(
-                            client=client,
-                            api_key=active_key,
-                            model=attempt_model,
-                            messages=messages,
-                            temperature=temperature,
-                            max_tokens=max_tokens,
-                            enable_search=ENABLE_WEB_SEARCH,
-                            json_mode=json_mode,
-                        )
+                        try:
+                            raw_content, usage, _ = await self._execute_gemini_native_call(
+                                client=client,
+                                api_key=active_key,
+                                model=attempt_model,
+                                messages=messages,
+                                temperature=temperature,
+                                max_tokens=max_tokens,
+                                enable_search=use_web_search,
+                                json_mode=json_mode,
+                            )
+                        except httpx.HTTPStatusError as search_err:
+                            # Nếu bị 429 do hạn mức Google Search Grounding -> thử lại ngay không bật Search trên cùng model
+                            if use_web_search and search_err.response.status_code == 429:
+                                logger.warning(
+                                    f"Gemini ({attempt_model}) trả 429 khi bật Google Search Grounding; "
+                                    "tự động hạ tải gọi lại không dùng Search..."
+                                )
+                                use_web_search = False
+                                raw_content, usage, _ = await self._execute_gemini_native_call(
+                                    client=client,
+                                    api_key=active_key,
+                                    model=attempt_model,
+                                    messages=messages,
+                                    temperature=temperature,
+                                    max_tokens=max_tokens,
+                                    enable_search=False,
+                                    json_mode=json_mode,
+                                )
+                            else:
+                                raise
                         finish_reason = "stop"
                     else:
                         raw_content, usage, finish_reason = await self._execute_openai_call(
@@ -908,9 +992,11 @@ class DeepSeekClient:
 
         gemini_candidate_models = [selected_model]
         if primary_provider == "gemini":
-            for alt in ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"]:
+            for alt in GEMINI_CHAT_FALLBACK_MODELS:
                 if alt not in gemini_candidate_models:
                     gemini_candidate_models.append(alt)
+
+        use_web_search = should_enable_web_search(messages, json_mode=False)
 
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             success = False
@@ -922,7 +1008,7 @@ class DeepSeekClient:
             models_to_try = gemini_candidate_models if primary_provider == "gemini" else [selected_model]
             for attempt_model in models_to_try:
                 try:
-                    if primary_provider == "gemini" and ENABLE_WEB_SEARCH:
+                    if primary_provider == "gemini":
                         stream_gen = self._execute_gemini_native_stream(
                             client=client,
                             api_key=active_key,
@@ -930,7 +1016,7 @@ class DeepSeekClient:
                             messages=messages,
                             temperature=temperature,
                             max_tokens=max_tokens,
-                            enable_search=True,
+                            enable_search=use_web_search,
                         )
                     else:
                         stream_gen = self._execute_openai_stream(
@@ -948,6 +1034,35 @@ class DeepSeekClient:
                         yield chunk
                     success = True
                     break
+                except httpx.HTTPStatusError as stream_http_err:
+                    if token_yielded:
+                        logger.error(f"Lỗi ngắt quãng giữa chừng khi streaming: {stream_http_err}")
+                        return
+                    # Nếu bị 429 khi bật Grounding -> thử lại ngay trên chính model đó không bật Search
+                    if primary_provider == "gemini" and use_web_search and stream_http_err.response.status_code == 429:
+                        logger.warning(
+                            f"Gemini stream ({attempt_model}) trả 429 với Grounding; thử lại ngay không bật Search..."
+                        )
+                        use_web_search = False
+                        try:
+                            async for chunk in self._execute_gemini_native_stream(
+                                client=client,
+                                api_key=active_key,
+                                model=attempt_model,
+                                messages=messages,
+                                temperature=temperature,
+                                max_tokens=max_tokens,
+                                enable_search=False,
+                            ):
+                                token_yielded = True
+                                yield chunk
+                            success = True
+                            break
+                        except Exception as retry_err:
+                            logger.warning(f"Gemini stream ({attempt_model}) không Search vẫn lỗi: {retry_err}")
+                            continue
+                    logger.warning(f"Động cơ {primary_provider} ({attempt_model}) gặp sự cố khởi tạo stream: {stream_http_err}")
+                    continue
                 except Exception as stream_err:
                     if token_yielded:
                         logger.error(f"Lỗi ngắt quãng giữa chừng khi streaming: {stream_err}")
@@ -1024,8 +1139,10 @@ class DeepSeekClient:
             "Content-Type": "application/json"
         }
 
-        # Ưu tiên các model hỗ trợ Vision cực nhanh của Gemini
-        candidate_models = ["gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", self.gemini_model]
+        # Ưu tiên các model hỗ trợ Vision đang hoạt động của Gemini (đã loại 2.0-flash & 1.5-flash)
+        candidate_models = list(GEMINI_VISION_FALLBACK_MODELS)
+        if self.gemini_model and self.gemini_model not in candidate_models:
+            candidate_models.append(self.gemini_model)
         async with httpx.AsyncClient(timeout=120.0) as client:
             last_err = None
             for m in candidate_models:

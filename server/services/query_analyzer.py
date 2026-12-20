@@ -98,7 +98,7 @@ STATS_PATTERNS = [
     r'thống\s+kê\s+(?:các|toàn\s+bộ|tổng\s+số|số\s+lượng|tổng\s+số\s+lượng)?\s*(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định|công\s+văn)',
     r'đếm\s+số\s+lượng\s+(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định)',
     r'danh\s+sách\s+(tất\s+cả\s+|toàn\s+bộ\s+)?(nghị\s+quyết|kế\s+hoạch|văn\s+bản|quyết\s+định)',
-    r'tổng\s+số\s+(?:lượng\s+)?(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định)'
+    r'tổng\s+số\s+(?:lượng\s+)?(văn\s+bản|nghị\s+quyết|kế\s+hoạch|báo\s+cáo|quyết\s+định|công\s+văn|thông\s+báo|chương\s+trình|đề\s+án|tờ\s+trình|hướng\s+dẫn)'
 ]
 
 

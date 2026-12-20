@@ -517,6 +517,7 @@ def main():
     parser.add_argument("--read-pdf", action="store_true", help="Đọc text từ khung PDF.js nhúng (chờ textLayer)")
     parser.add_argument("--min-delay", type=float, default=4.0, help="Độ trễ tối thiểu giữa các VB (giây, mặc định 4.0 theo 07-QC/TW)")
     parser.add_argument("--max-delay", type=float, default=6.5, help="Độ trễ tối đa giữa các VB (giây, mặc định 6.5 theo 07-QC/TW)")
+    parser.add_argument("--with-memory", action="store_true", help="Gắn gợi ý phân luồng ĐHTN từ trí nhớ kinh nghiệm (agent_episodes)")
     parser.add_argument("--out", type=str, default="data/tmp/dhtn_latest_scan.json", help="Đường dẫn file JSON đầu ra")
     args = parser.parse_args()
 
@@ -529,6 +530,27 @@ def main():
         min_delay=args.min_delay,
         max_delay=args.max_delay,
     )
+
+    if args.with_memory and payload.get("docs"):
+        try:
+            base_dir = str(Path(__file__).resolve().parent.parent)
+            if base_dir not in sys.path:
+                sys.path.insert(0, base_dir)
+            from server.services import memory_service
+
+            for doc in payload["docs"]:
+                trich_yeu = str(doc.get("trich_yeu") or "")
+                co_quan_gui = str(doc.get("co_quan_ban_hanh") or doc.get("noi_gui") or "")
+                luong = str((doc.get("chart") or {}).get("summary") or "")
+                doc["memory_suggestions"] = memory_service.suggest_dhtn_routing(
+                    trich_yeu=trich_yeu,
+                    co_quan_gui=co_quan_gui,
+                    luong=luong,
+                    top_k=3,
+                    use_vector=False,
+                )
+        except Exception as mem_ex:
+            print(f"[WARN] Không thể gắn memory_suggestions: {mem_ex}", file=sys.stderr, flush=True)
 
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)

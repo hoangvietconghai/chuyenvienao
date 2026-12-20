@@ -129,11 +129,17 @@ async def process_zalo_event(payload: Dict[str, Any]) -> None:
                 file_url = photo_obj.get("url") or photo_obj.get("file_url")
                 file_name = file_name or f"anh_van_ban_{int(time.time())}.jpg"
 
-        # D. Cấu trúc file trực tiếp
+        # D. Cấu trúc file trực tiếp & voice/audio (tin nhắn thoại Zalo)
         file_obj = message_data.get("file") or payload.get("file")
         if not file_url and isinstance(file_obj, dict):
             file_url = file_obj.get("url") or file_obj.get("download_url")
             file_name = file_name or file_obj.get("name")
+
+        voice_obj = message_data.get("voice") or payload.get("voice") or message_data.get("audio") or payload.get("audio")
+        is_voice_event = bool(voice_obj or event_name in ["user_send_audio", "user_send_voice", "message.voice.received"])
+        if not file_url and isinstance(voice_obj, dict):
+            file_url = voice_obj.get("url") or voice_obj.get("file_url") or voice_obj.get("download_url")
+            file_name = file_name or voice_obj.get("file_name") or f"ghi_am_{int(time.time())}.m4a"
 
         is_file_event = bool(
             file_url
@@ -141,7 +147,8 @@ async def process_zalo_event(payload: Dict[str, Any]) -> None:
             or attachments
             or photo_obj
             or file_obj
-            or event_name in ["user_send_file", "message.file.received", "user_send_image"]
+            or is_voice_event
+            or event_name in ["user_send_file", "message.file.received", "user_send_image", "user_send_audio", "user_send_voice"]
         )
 
         if is_file_event:
@@ -158,15 +165,63 @@ async def process_zalo_event(payload: Dict[str, Any]) -> None:
 
                 try:
                     if download_file_from_url(file_url, str(tmp_file)):
+                        # Nếu là tin nhắn thoại (Voice Note) -> chuyển âm thanh sang chữ bằng Gemini Audio
+                        if is_voice_event or tmp_file.suffix.lower() in (".m4a", ".mp3", ".ogg", ".wav", ".aac"):
+                            from server.services import db_service, intake_analyzer
+                            ok_v, voice_text = intake_analyzer.transcribe_audio_with_gemini(str(tmp_file))
+                            if not ok_v:
+                                send_message(chat_id, "⚠️ Em chưa nghe rõ nội dung đoạn ghi âm vừa gửi. Đồng chí vui lòng nói lại chậm hơn hoặc nhắn chữ giúp em nhé.")
+                                return
+                            cb_v = db_service.get_can_bo_by_zalo(str(chat_id), str(sender_id))
+                            if cb_v:
+                                open_tgt = db_service.get_open_target_for_cadre(cb_v.get("can_bo_id"))
+                                if open_tgt:
+                                    res_v = intake_analyzer.analyze_inbound_reply(
+                                        target=open_tgt,
+                                        raw_text=voice_text,
+                                        attachment_name=file_name,
+                                        source_channel="zalo_voice",
+                                    )
+                                    if res_v.get("intercepted"):
+                                        send_message(
+                                            chat_id,
+                                            f"🎙️ **Nội dung ghi âm em nghe được:**\n\"{voice_text[:450]}\"\n\n{res_v.get('reply_to_sender', '')}"
+                                        )
+                                        return
+                            send_message(chat_id, f"🎙️ Em đã nghe đoạn ghi âm: *\"{voice_text[:500]}\"*\nĐang xử lý yêu cầu của đồng chí...")
+                            chat_res_v = await chat_engine.handle_chat(session_id=session_id, message=voice_text, can_bo=cb_v)
+                            send_message(chat_id, chat_res_v.get("reply", ""))
+                            return
+
                         # Phân luồng văn bản và bóc tách nội dung
                         routing = route_incoming_file(str(tmp_file))
                         if not routing.get("full_text", "").strip():
                             send_message(
                                 chat_id,
                                 f"⚠️ Đã nhận tệp **{file_name}** nhưng không trích xuất được chữ (có thể là bản quét PDF không có lớp chữ OCR).\n\n"
-                                "👉 Đồng chí vui lòng gửi file Word (.docx) hoặc copy/paste trực tiếp văn bản vào đây nhé.",
+                                "👉 Đồng chí vui lòng gửi file Word (.docx) hoặc nộp qua đường link Cổng Nộp Nhanh nhé.",
                             )
                             return
+
+                        # Nếu cán bộ thuộc 06 cơ quan và đang có chiến dịch thu thập mở -> nạp thẳng vào Agent Harness!
+                        try:
+                            from server.services import db_service, intake_analyzer
+                            cb_f = db_service.get_can_bo_by_zalo(str(chat_id), str(sender_id))
+                            if cb_f:
+                                open_tgt = db_service.get_open_target_for_cadre(cb_f.get("can_bo_id"))
+                                if open_tgt:
+                                    res_f = intake_analyzer.analyze_inbound_reply(
+                                        target=open_tgt,
+                                        attachment_path=routing.get("saved_path", str(tmp_file)),
+                                        attachment_name=file_name,
+                                        extracted_file_text=routing.get("full_text", ""),
+                                        source_channel="zalo_file",
+                                    )
+                                    if res_f.get("intercepted"):
+                                        send_message(chat_id, res_f.get("reply_to_sender", "✅ Đã tiếp nhận tệp báo cáo."))
+                                        return
+                        except Exception as hf_ex:
+                            logger.debug(f"Bỏ qua nhánh Harness file interceptor: {hf_ex}")
 
                         # Gắn tệp vào phiên chat hiện tại của người dùng Zalo
                         sid, att = chat_engine.add_attachment(session_id, routing)
@@ -274,9 +329,65 @@ async def process_zalo_event(payload: Dict[str, Any]) -> None:
                 send_message(chat_id, f"⚠️ Số điện thoại **{candidate_phone}** chưa có trong danh bạ cán bộ xã Công Hải. Đồng chí vui lòng liên hệ Văn phòng Đảng uỷ để được cập nhật vào danh bạ.")
                 return
 
+        # Tra cứu danh tính cán bộ liên kết Zalo để truyền trực tiếp vào chat_engine & dùng lại khi ghi log
+        cb = None
+        try:
+            from server.services import db_service
+            cb = db_service.get_can_bo_by_zalo(str(chat_id), str(sender_id))
+        except Exception as cb_ex:
+            logger.debug(f"Lỗi tra cứu cán bộ Zalo ({chat_id}/{sender_id}): {cb_ex}")
+
+        # 4.2. Lệnh quản trị duyệt đề xuất tự học (/duyet_hoc) — CHỈ DÀNH CHO ADMIN
+        if re.match(r"^/duyet_hoc(?:\s|$)", text, re.IGNORECASE):
+            is_admin = (
+                (str(chat_id) in ADMIN_ZALO_IDS)
+                or (str(sender_id) in ADMIN_ZALO_IDS)
+                or (isinstance(cb, dict) and cb.get("vai_tro") == "admin")
+            )
+            if not is_admin:
+                send_message(chat_id, "🔒 Lệnh `/duyet_hoc` chỉ dành cho Quản trị viên (Admin) Văn phòng Đảng uỷ.")
+                return
+            from server.services import memory_consolidator
+            reviewer_name = cb.get("ho_ten") if (isinstance(cb, dict) and cb.get("ho_ten")) else display_name
+            reply_duyet = memory_consolidator.handle_admin_zalo_duyet_hoc(text, reviewer_name=reviewer_name)
+            send_message(chat_id, reply_duyet)
+            return
+
+        # 4.3. Lệnh quản trị Hàng đợi Duyệt Tin nhắn & Tiến độ 06 cơ quan (/duyet_tin, /tien_do) — CHỈ ADMIN
+        if re.match(r"^/(?:duyet_tin|tien_do)(?:\s|$)", text, re.IGNORECASE):
+            is_admin = (
+                (str(chat_id) in ADMIN_ZALO_IDS)
+                or (str(sender_id) in ADMIN_ZALO_IDS)
+                or (isinstance(cb, dict) and cb.get("vai_tro") == "admin")
+            )
+            if not is_admin:
+                send_message(chat_id, "🔒 Lệnh `/duyet_tin` và `/tien_do` chỉ dành cho Quản trị viên Văn phòng Đảng uỷ.")
+                return
+            reviewer_name = cb.get("ho_ten") if (isinstance(cb, dict) and cb.get("ho_ten")) else display_name
+            reply_harness = _handle_admin_zalo_harness_command(text, reviewer_name=reviewer_name)
+            send_message(chat_id, reply_harness)
+            return
+
+        # 4.4. Harness Inbound Interceptor cho 06 cơ quan đang có chiến dịch thu thập mở (không làm bẩn SIDE_QUESTION)
+        if not is_group and isinstance(cb, dict) and cb.get("can_bo_id") and cb.get("vai_tro") != "admin":
+            try:
+                from server.services import db_service, intake_analyzer
+                open_tgt = db_service.get_open_target_for_cadre(cb["can_bo_id"])
+                if open_tgt:
+                    res_in = intake_analyzer.analyze_inbound_reply(
+                        target=open_tgt,
+                        raw_text=text,
+                        source_channel="zalo_text",
+                    )
+                    if res_in.get("intercepted") and res_in.get("reply_to_sender"):
+                        send_message(chat_id, res_in["reply_to_sender"])
+                        return
+            except Exception as hi_ex:
+                logger.debug(f"Bỏ qua lỗi Harness Inbound Interceptor: {hi_ex}")
+
         # Chuyển vào chat_engine chính của Chuyên viên ảo
         start_time = time.time()
-        chat_res = await chat_engine.handle_chat(session_id=session_id, message=text)
+        chat_res = await chat_engine.handle_chat(session_id=session_id, message=text, can_bo=cb)
         latency_ms = int((time.time() - start_time) * 1000)
         reply_text = chat_res.get("reply", "")
         files_created = chat_res.get("files", [])
@@ -326,17 +437,6 @@ async def process_zalo_event(payload: Dict[str, Any]) -> None:
         # Lưu nhật ký hội thoại kênh Zalo Bot vào CSDL SQLite WAL
         try:
             from server.services import db_service
-            cb = None
-            with db_service.get_db_connection() as conn:
-                c = conn.cursor()
-                c.execute(
-                    "SELECT * FROM danh_ba_can_bo WHERE zalo_chat_id = ? OR zalo_user_id = ? LIMIT 1;",
-                    (str(chat_id), str(sender_id))
-                )
-                r = c.fetchone()
-                if r:
-                    cb = dict(r)
-
             db_service.save_chat_log({
                 "session_id": session_id,
                 "channel": "zalo",
@@ -367,6 +467,90 @@ async def process_zalo_event(payload: Dict[str, Any]) -> None:
         except Exception:
             pass
 
+
+
+def _handle_admin_zalo_harness_command(text: str, reviewer_name: str = "Ngô Hoàng Việt") -> str:
+    """Xử lý lệnh Zalo Admin `/duyet_tin` và `/tien_do` cho Hàng đợi Duyệt Tin nhắn 06 cơ quan."""
+    from server.services import db_service, harness_service
+
+    cmd = (text or "").strip()
+    if cmd.lower().startswith("/tien_do"):
+        camps = db_service.list_collection_campaigns(limit=3)
+        if not camps:
+            return "📋 Chưa có chiến dịch thu thập thông tin nào."
+        cp = camps[0]
+        board = harness_service.get_campaign_progress_board(cp["campaign_id"])
+        s = board["summary"]
+        lines = [
+            f"📊 **TIẾN ĐỘ THU THẬP: {cp['ten_chien_dich']}**",
+            f"• Hoàn thành: **{s['completed']}/{s['total']}** | Thiếu số liệu: **{s['partial_missing_info']}** | Chờ duyệt tin: **{s['pending_outbox_approvals']}**",
+            f"• Chốt chặn UBND: {'✅ ĐÃ ĐỦ' if s['ready_to_synthesize'] else '⏳ CHƯA ĐỦ (' + ', '.join(s['missing_mandatory']) + ')'}",
+            "",
+        ]
+        for t in board["targets"]:
+            z_tag = "🟢Zalo" if t["zalo_linked"] else "⚪Chưa link"
+            extra = f" (hẹn {t['hen_nhac_lai_luc']})" if t["hen_nhac_lai_luc"] else ""
+            lines.append(f"- **[{t['co_quan_code']}]** {t['can_bo_ten']} ({z_tag}): **{t['trang_thai']}**{extra}")
+        return "\n".join(lines)
+
+    # /duyet_tin [ok <id|all> | sua <id> <nội dung> | huy <id> [lý do]]
+    parts = cmd.split(maxsplit=3)
+    if len(parts) == 1:
+        pending = db_service.list_outbound_messages(status="PENDING_APPROVAL", limit=20)
+        if not pending:
+            return "✅ Hàng đợi duyệt tin nhắn Outbox hiện đang trống."
+        lines = [f"📬 **HÀNG ĐỢI DUYỆT TIN NHẮN ({len(pending)} tin chờ duyệt):**", ""]
+        for m in pending[:10]:
+            preview = (m["draft_text"] or "").replace("\n", " ")[:120]
+            lines.append(f"• **#{m['msg_id']}** [{m['co_quan_code']}] → {m['recipient_name']} ({m['msg_type']})\n  _{preview}..._")
+        lines.extend([
+            "",
+            "👉 Lệnh nhanh:",
+            "• `/duyet_tin ok <id>` hoặc `/duyet_tin ok all`",
+            "• `/duyet_tin sua <id> <nội dung mới>`",
+            "• `/duyet_tin huy <id> <lý do>`",
+        ])
+        return "\n".join(lines)
+
+    sub = parts[1].lower()
+    if sub == "ok" and len(parts) >= 3:
+        target_arg = parts[2].lower()
+        if target_arg == "all":
+            pending = db_service.list_outbound_messages(status="PENDING_APPROVAL", limit=30)
+            sent_n = manual_n = fail_n = 0
+            for m in pending:
+                r = harness_service.approve_and_send_outbound(m["msg_id"], approved_by=reviewer_name)
+                if r.get("sent"):
+                    sent_n += 1
+                elif r.get("manual_send_required"):
+                    manual_n += 1
+                else:
+                    fail_n += 1
+            return f"✅ Đã duyệt hàng loạt: gửi Zalo **{sent_n}**, sẵn sàng copy gửi tay **{manual_n}**, lỗi/chặn **{fail_n}**."
+        if target_arg.isdigit():
+            r = harness_service.approve_and_send_outbound(int(target_arg), approved_by=reviewer_name)
+            if r.get("sent"):
+                return f"✅ Đã duyệt và gửi Zalo thành công tin **#{target_arg}**."
+            if r.get("manual_send_required"):
+                return f"✅ Đã duyệt tin **#{target_arg}** (người nhận chưa link Zalo — đồng chí copy gửi tay):\n\n{r.get('copy_text', '')}"
+            return f"⚠️ Không gửi được tin #{target_arg}: {r.get('error', '')}"
+
+    if sub == "sua" and len(parts) >= 4 and parts[2].isdigit():
+        mid = int(parts[2])
+        new_text = parts[3].strip()
+        r = harness_service.approve_and_send_outbound(mid, approved_by=reviewer_name, edited_text=new_text)
+        if r.get("success"):
+            status_str = "đã gửi Zalo" if r.get("sent") else "đã duyệt (gửi tay vì chưa link Zalo)"
+            return f"✅ Đã sửa, lưu học phong cách (Gold Diff) và {status_str} tin **#{mid}**."
+        return f"⚠️ Lỗi duyệt sửa tin #{mid}: {r.get('error', '')}"
+
+    if sub == "huy" and len(parts) >= 3 and parts[2].isdigit():
+        mid = int(parts[2])
+        reason = parts[3] if len(parts) >= 4 else "Admin huỷ qua Zalo"
+        r = harness_service.reject_outbound_message(mid, reviewed_by=reviewer_name, reason=reason)
+        return f"🗑️ Đã huỷ tin **#{mid}**." if r.get("success") else f"⚠️ {r.get('error', '')}"
+
+    return "ℹ️ Cú pháp: `/duyet_tin`, `/duyet_tin ok <id|all>`, `/duyet_tin sua <id> <nội dung>`, `/duyet_tin huy <id>`, hoặc `/tien_do`."
 
 
 @router.get("/zalo")

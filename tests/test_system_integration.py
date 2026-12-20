@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-scripts/test_system_integration.py
+tests/test_system_integration.py
 ==================================
 Kiểm thử tích hợp toàn diện hệ thống Chuyên viên Ảo (v2):
 1. Kiểm tra trích xuất text từ văn bản mẫu qua `doc_reader.py`.
@@ -56,16 +56,20 @@ Ban Thường vụ Tỉnh uỷ yêu cầu Đảng uỷ các xã, phường tri�
             f.write(sample_doc)
             tmp_path = f.name
 
+        saved_path = None
         try:
             res = route_incoming_file(tmp_path)
+            saved_path = res.get("saved_path")
             self.assertTrue(res["success"])
             self.assertEqual(res["category"], "cap_tren")
             self.assertEqual(res["suggested_workflow"], "wf3_giao_viec")
-            self.assertTrue(os.path.exists(res["saved_path"]))
-            print(f"\n[PASS] Test 1: Router văn bản cấp trên thành công -> {res['saved_path']}")
+            self.assertTrue(os.path.exists(saved_path))
+            print(f"\n[PASS] Test 1: Router văn bản cấp trên thành công -> {saved_path}")
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
+            if saved_path and os.path.exists(saved_path):
+                os.remove(saved_path)
 
     def test_02_prompt_construction(self):
         """Kiểm tra cấu trúc prompt DeepSeek tuân thủ nghiêm ngặt các quy tắc Đảng."""

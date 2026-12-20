@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-scripts/test_workflow.py
+tests/test_workflow.py
 ========================
 Kịch bản kiểm thử tích hợp (Integration Tests) cho Chuyên viên ảo.
 Kiểm tra sinh tự động các thể loại văn bản Đảng theo HD 05-HD/VPTW.

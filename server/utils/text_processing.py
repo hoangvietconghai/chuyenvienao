@@ -110,9 +110,11 @@ def normalize_party_doc_type(raw: str) -> str:
         return "QD"
     if "NQ" in r or "NGHỊ QUYẾT" in r:
         return "NQ"
-    if "CT" in r or "CHỈ THỊ" in r:
-        return "CT"
     if "CTR" in r or "CHƯƠNG TRÌNH" in r:
         return "CTR"
+    if "CT" in r or "CHỈ THỊ" in r:
+        return "CT"
+    if "GM" in r or "GIẤY MỜI" in r:
+        return "GM"
     return "CV"
 

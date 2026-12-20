@@ -108,6 +108,23 @@ async def get_current_cadre(request: Request) -> Optional[Dict[str, Any]]:
     if not token:
         return None
 
+    # Hỗ trợ xác thực trực tiếp bằng Bridge Token nội bộ (Antigravity MCP ↔ VPS) với so sánh hằng thời gian
+    import hmac
+    from server.config import VPS_MEMORY_AUTH_TOKEN
+    bridge_tok = (VPS_MEMORY_AUTH_TOKEN or "").strip()
+    if len(bridge_tok) >= 16 and hmac.compare_digest(token, bridge_tok):
+        admin_cb = db_service.get_can_bo_by_id("CB-ADMIN-01")
+        if admin_cb:
+            return admin_cb
+        return {
+            "can_bo_id": "CB-ADMIN-01",
+            "ho_ten": "Ngô Hoàng Việt",
+            "chuc_vu": "Phó Chánh Văn phòng Đảng uỷ",
+            "co_quan": "Văn phòng Đảng uỷ",
+            "co_quan_code": "VPDU",
+            "vai_tro": "admin",
+        }
+
     from server.routers.auth import ACTIVE_TOKENS
     if token in ACTIVE_TOKENS:
         return ACTIVE_TOKENS[token].get("can_bo")
@@ -726,6 +743,22 @@ async def deploy_webhook(request: Request):
     except Exception as e:
         logger.error(f"Lỗi khi thực hiện webhook deploy: {e}")
         return {"status": "error", "message": str(e)}
+
+
+@router.get("/api/admin/telemetry/summary")
+async def get_telemetry_summary_endpoint(
+    days: int = 30,
+    trusted_only: bool = True,
+    admin: Dict[str, Any] = Depends(require_admin),
+):
+    """Lấy thống kê cảm biến telemetry học hỏi (lỗi linter & chỉ đạo sửa dự thảo). Yêu cầu quyền Admin."""
+    safe_days = max(1, min(int(days or 30), 365))
+    summary = await run_in_threadpool(
+        db_service.get_telemetry_summary,
+        days=safe_days,
+        trusted_only=trusted_only,
+    )
+    return {"success": True, **summary}
 
 
 @router.post("/api/admin/backup/trigger")

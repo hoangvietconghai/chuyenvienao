@@ -197,7 +197,7 @@ def generate_project_context_markdown(stats: Dict[str, Any], skills: List[Dict[s
 ## 🤖 PHẦN 2: KIẾN TRÚC TRÍ TUỆ NHÂN TẠO & MULTI-VECTOR PARENT RETRIEVAL RAG
 
 ### 2.1. Động cơ Đa tầng (Dual-Engine AI Failover) & Agentic Tool-Calling
-- **Động cơ Chính (Primary Cloud LLM):** Google Gemini (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-1.5-pro`). Hỗ trợ cửa sổ ngữ cảnh 1M tokens, **Agentic Tool-Calling** (tự chủ động tra cứu RAG, sổ nhiệm vụ, tri thức địa phương động trọn vẹn từ `tong_quan_xa_cong_hai.md`) và **MCP Server** (`scripts/mcp_conghai_server.py`).
+- **Động cơ Chính (Primary Cloud LLM):** Google Gemini (`gemini-3.5-flash-lite`, `gemini-2.5-flash`, `gemini-1.5-pro`). Hỗ trợ cửa sổ ngữ cảnh 1M tokens, **Agentic Tool-Calling 8 công cụ trên VPS** (bổ sung `query_org_memory` đối xứng với Antigravity, tự chủ động tra cứu RAG, đồ thị `BI_THAY_THE`, chỉ tiêu Đại hội, sổ nhiệm vụ, danh bạ, kiểm định và trí nhớ tổ chức), **Hệ thống Trí nhớ & Tự tiến hoá Đa tầng Pha 1–4** (`rolling_summary` + nhận diện chính danh cán bộ + telemetry tự động từ cả Web/Zalo lẫn `export_docx.py` + `agent_memory_facts` lưỡng thời + `agent_episodes` FTS5/Vector RRF + Sleep-Time Compute `01:30`, Gold Diff ĐHTN, hàng đợi HITL `agent_learning_proposals`, lệnh Zalo Admin `/duyet_hoc`, `skill_evolver.py` tự tiến hoá có kiểm soát 18 Skills Đảng kèm Regression Gate 6 chốt, sao lưu `.bak` & hoàn tác 1 chạm), **MCP Server 11 công cụ (`conghai-vpdu`) đã nối mạch trực tiếp vào Antigravity IDE** (`scripts/mcp_conghai_server.py`, thêm `tra_chi_tieu_dai_hoi` + cầu nối đồng bộ trí nhớ VPS ↔ Máy riêng) và đồng bộ Trí nhớ Tổ chức an toàn qua `scripts/push_rag_to_vps.py --sync-memory` / `--memory-only`.
 - **Động cơ Dự phòng (Failover Cloud LLM):** DeepSeek Chat (`deepseek-chat`) và DeepSeek Reasoner (`deepseek-reasoner`) qua OpenAI-compatible API. Tự động kích hoạt khi Gemini gặp lỗi 429 hoặc quá tải.
 - **Động cơ Cục bộ (Offline Fallback LLM):** Ollama (`qwen2.5:7b`) chạy qua localhost:11434 trong tình huống mất kết nối mạng Internet.
 
@@ -237,8 +237,13 @@ Hệ thống sử dụng cơ sở dữ liệu SQLite tối ưu chế độ WAL (
 9. **`danh_muc_chuyen_de`:** Chuyên đề quản lý trọng tâm của cấp uỷ xã Công Hải.
 10. **`xac_thuc_otp`:** Lưu trữ mã OTP đăng nhập 2FA qua số điện thoại Zalo.
 11. **`phien_dang_nhap`:** Quản lý Session Tokens đăng nhập bền vững của cán bộ.
-12. **`phien_hoi_thoai_state`:** Quản lý trạng thái đính kèm tệp và hội thoại đa luồng.
-13. **`nhat_ky_hoi_thoai`:** Lưu trữ lịch sử hỏi đáp đa kênh (Web Chat, Zalo Bot) phục vụ đánh giá và cải tiến.
+12. **`phien_hoi_thoai_state`:** Quản lý trạng thái đính kèm tệp, hội thoại đa luồng và tóm tắt trượt bền vững (`rolling_summary`, `summary_turn_count`) để khôi phục ngữ cảnh xuyên suốt sau restart VPS/TTL.
+13. **`nhat_ky_hoi_thoai`:** Lưu trữ lịch sử hỏi đáp đa kênh (Web Chat, Zalo Bot) phục vụ khôi phục phiên, đánh giá và cải tiến.
+14. **`agent_telemetry_events`:** Cảm biến telemetry ghi nhận tự động các lỗi `doc_linter` (`LINTER_FIX`, `LINTER_WARN`) và chỉ đạo sửa dự thảo (`CHAT_REVISE`), phân tách mức độ tin cậy (`is_trusted`) và chặn nội dung `MẬT`.
+15. **`agent_memory_facts`:** Trí nhớ sự thật lưỡng thời (`valid_from`, `valid_to`, `SUPERSEDED`) cho tổ chức (`ORG`) và hồ sơ riêng từng cán bộ (`CADRE`, cô lập tuyệt đối theo `can_bo_id`).
+16. **`agent_episodes`:** Trí nhớ kinh nghiệm ca thực chiến (`DHTN_ROUTING`, `DRAFT_STYLE`, `QA_CASE`) kèm vector embedding, `hit_count`, `pinned` và cơ chế quên có chủ đích (`decay_stale_memories`).
+17. **`agent_episodes_fts`:** Bảng ảo FTS5 song ngữ (có dấu + không dấu) phục vụ truy hồi Hybrid RRF cho `agent_episodes`.
+18. **`agent_learning_proposals`:** Hàng đợi đề xuất học hỏi HITL (`FACT_ORG`, `EPISODE`, `SKILL_PATCH`) do Sleep-Time Compute (`01:30` đêm) và Gold Diff ĐHTN (`dhtn_sync_vb_di.py`) tạo ra; duyệt `FACT_ORG`/`EPISODE` qua API `/api/memory/proposals/*` hoặc `/duyet_hoc`, và áp dụng/hoàn tác `SKILL_PATCH` có kiểm thử hồi quy qua `skill_evolver.py` (endpoints `skill-diff`, `apply-skill`, `rollback-skill`, Zalo `/duyet_hoc diff|ap_dung|hoan_tac` và MCP tool `quan_ly_ban_va_skill`).
 
 ---
 

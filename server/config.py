@@ -149,6 +149,21 @@ CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", _default_cors).spli
 AUTH_SECRET = os.getenv("AUTH_SECRET", "cong_hai_party_office_auth_secret_2026")
 DEPLOY_WEBHOOK_SECRET = os.getenv("DEPLOY_WEBHOOK_SECRET", "")
 
+# --- CẦU NỐI TRÍ NHỚ & HARNESS DÙNG CHUNG VPS ↔ MÁY RIÊNG (MCP / PHA 4 & HARNESS) ---
+VPS_MEMORY_API_URL = os.getenv("VPS_MEMORY_API_URL", "").strip().rstrip("/")
+VPS_MEMORY_AUTH_TOKEN = os.getenv("VPS_MEMORY_AUTH_TOKEN", "").strip()
+VPS_HARNESS_API_URL = os.getenv("VPS_HARNESS_API_URL", VPS_MEMORY_API_URL).strip().rstrip("/")
+VPS_HARNESS_AUTH_TOKEN = os.getenv("VPS_HARNESS_AUTH_TOKEN", VPS_MEMORY_AUTH_TOKEN).strip()
+
+# --- CẤU HÌNH AGENT HARNESS GIAO TIẾP 06 CƠ QUAN ---
+# Chế độ duyệt tin nhắn đi: STRICT_ALL (duyệt 100% giai đoạn đầu) | TEMPLATE_TRUSTED | GUARDED_AUTO
+HARNESS_APPROVAL_MODE = os.getenv("HARNESS_APPROVAL_MODE", "STRICT_ALL").strip().upper()
+SIX_AGENCY_CODES = ("UBND", "BXDD", "UBKT", "MTTQ", "CAX", "QSX")
+HARNESS_DND_START_HOUR = int(os.getenv("HARNESS_DND_START_HOUR", "18"))  # Không nhắn sau 18h
+HARNESS_DND_END_HOUR = int(os.getenv("HARNESS_DND_END_HOUR", "7"))       # Không nhắn trước 07h
+HARNESS_LUNCH_START_MIN = 11 * 60 + 30  # 11:30
+HARNESS_LUNCH_END_MIN = 13 * 60 + 30    # 13:30
+
 # --- THÔNG TIN ĐƠN VỊ ĐẢNG BỘ XÃ CÔNG HẢI ---
 CO_QUAN_CAP_TREN = os.getenv("CO_QUAN_CAP_TREN", "ĐẢNG BỘ TỈNH KHÁNH HOÀ")
 CO_QUAN_BAN_HANH = os.getenv("CO_QUAN_BAN_HANH", "ĐẢNG UỶ XÃ CÔNG HẢI")
@@ -203,12 +218,15 @@ SERVER_DOMAIN = os.getenv("SERVER_DOMAIN", "")
 ENABLE_ZALO_REMINDERS = os.getenv("ENABLE_ZALO_REMINDERS", "true").strip().lower() in ("1", "true", "yes", "on")
 
 # --- CẤU HÌNH GOOGLE DRIVE THƯ MỤC CHIA SẺ ---
-GDRIVE_FOLDER_ID = os.getenv("GDRIVE_FOLDER_ID", "1IhUuenISqXs_KeSkWqSI_5423DNstxGF")
+GDRIVE_DRAFTS_FOLDER_ID = os.getenv("GDRIVE_DRAFTS_FOLDER_ID", "18i4MZPtLrKhRHSpRDOLTtdMJuqiUVTc6")
+GDRIVE_URGENT_FOLDER_ID = os.getenv("GDRIVE_URGENT_FOLDER_ID", "1Aod88JXzm15sIrN77RerWKALPniZTSZ1")
+GDRIVE_FOLDER_ID = os.getenv("GDRIVE_FOLDER_ID", GDRIVE_URGENT_FOLDER_ID)
 GDRIVE_FOLDER_URL = os.getenv(
     "GDRIVE_FOLDER_URL",
     f"https://drive.google.com/drive/folders/{GDRIVE_FOLDER_ID}?usp=sharing",
 )
+GDRIVE_BACKUP_FOLDER_ID = os.getenv("GDRIVE_BACKUP_FOLDER_ID", "1vDvXRoSjnmPCxPUoMCr0FyPKyacEoh2e")
+GDRIVE_RCLONE_REMOTE = os.getenv("GDRIVE_RCLONE_REMOTE", "gdrive").strip().rstrip(":")
 GDRIVE_WEB_APP_URL = os.getenv("GDRIVE_WEB_APP_URL", "")
 GDRIVE_SERVICE_ACCOUNT_FILE = os.getenv("GDRIVE_SERVICE_ACCOUNT_FILE", str(BASE_DIR / "credentials.json"))
-GDRIVE_BACKUP_FOLDER_ID = os.getenv("GDRIVE_BACKUP_FOLDER_ID", GDRIVE_FOLDER_ID)
 

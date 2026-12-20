@@ -382,10 +382,19 @@ def init_database() -> None:
             attachments_json TEXT DEFAULT '[]',
             pending_json TEXT,
             awaiting TEXT,
+            rolling_summary TEXT DEFAULT '',
+            summary_turn_count INTEGER DEFAULT 0,
             last_active REAL NOT NULL,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
         """)
+        # Migration an toàn cho DB cũ chưa có cột rolling_summary / summary_turn_count
+        cursor.execute("PRAGMA table_info(phien_hoi_thoai_state);")
+        state_cols = {row["name"] for row in cursor.fetchall()}
+        if "rolling_summary" not in state_cols:
+            cursor.execute("ALTER TABLE phien_hoi_thoai_state ADD COLUMN rolling_summary TEXT DEFAULT '';")
+        if "summary_turn_count" not in state_cols:
+            cursor.execute("ALTER TABLE phien_hoi_thoai_state ADD COLUMN summary_turn_count INTEGER DEFAULT 0;")
 
         # 10. Bảng Nhật ký Hội thoại Đa kênh (Web Chat & Zalo Bot)
         cursor.execute("""
@@ -420,6 +429,239 @@ def init_database() -> None:
         if "rag_sources" not in chat_log_cols:
             cursor.execute("ALTER TABLE nhat_ky_hoi_thoai ADD COLUMN rag_sources TEXT DEFAULT '';")
 
+        # 11. Bảng Cảm biến Telemetry Học hỏi (Ghi nhận lỗi linter & chỉ đạo sửa dự thảo)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS agent_telemetry_events (
+            event_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            event_type TEXT NOT NULL,
+            doc_type TEXT DEFAULT '',
+            rule_code TEXT NOT NULL,
+            severity TEXT DEFAULT 'info',
+            session_id TEXT DEFAULT '',
+            can_bo_id TEXT,
+            vai_tro TEXT DEFAULT 'can_bo',
+            is_trusted INTEGER DEFAULT 1,
+            detail_json TEXT DEFAULT '{}',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_telemetry_type_rule
+            ON agent_telemetry_events(event_type, rule_code, created_at DESC);
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_telemetry_created
+            ON agent_telemetry_events(created_at DESC);
+        """)
+
+        # 12. Bảng Trí nhớ Sự thật Lưỡng thời & Hồ sơ Cán bộ (Bi-Temporal Semantic Memory)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS agent_memory_facts (
+            fact_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope TEXT NOT NULL DEFAULT 'ORG',
+            owner_can_bo_id TEXT,
+            subject TEXT NOT NULL,
+            predicate TEXT NOT NULL,
+            object_value TEXT NOT NULL,
+            valid_from TEXT NOT NULL,
+            valid_to TEXT,
+            status TEXT NOT NULL DEFAULT 'ACTIVE',
+            superseded_by INTEGER,
+            source_type TEXT DEFAULT 'ADMIN_MANUAL',
+            source_ref TEXT DEFAULT '',
+            pinned INTEGER DEFAULT 0,
+            confidence REAL DEFAULT 1.0,
+            approved_by TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (owner_can_bo_id) REFERENCES danh_ba_can_bo(can_bo_id) ON DELETE CASCADE
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_facts_scope_status
+            ON agent_memory_facts(scope, status, owner_can_bo_id);
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_facts_subject_pred
+            ON agent_memory_facts(subject, predicate, status);
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_facts_valid_dates
+            ON agent_memory_facts(valid_from, valid_to);
+        """)
+
+        # 13. Bảng Trí nhớ Kinh nghiệm Ca (Episodic Memory & Case-Based Reasoning)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS agent_episodes (
+            episode_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            category TEXT NOT NULL DEFAULT 'DHTN_ROUTING',
+            doc_type TEXT DEFAULT 'ALL',
+            context_summary TEXT NOT NULL,
+            action_taken TEXT NOT NULL,
+            lesson_learned TEXT NOT NULL,
+            tags TEXT DEFAULT '',
+            source_ref TEXT DEFAULT '',
+            embedding BLOB,
+            embedding_dim INTEGER DEFAULT 0,
+            embedding_model TEXT DEFAULT '',
+            hit_count INTEGER DEFAULT 0,
+            pinned INTEGER DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'ACTIVE',
+            approved_by TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            last_used_at TEXT
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_episodes_cat_status
+            ON agent_episodes(category, status, doc_type);
+        """)
+
+        # 14. Bảng ảo FTS5 Song ngữ cho Trí nhớ Kinh nghiệm Ca
+        cursor.execute("""
+        CREATE VIRTUAL TABLE IF NOT EXISTS agent_episodes_fts USING fts5(
+            episode_id UNINDEXED,
+            category UNINDEXED,
+            doc_type UNINDEXED,
+            context_summary,
+            action_taken,
+            lesson_learned,
+            tags,
+            search_nodiacritic,
+            tokenize="unicode61 remove_diacritics 0 tokenchars '-/.'"
+        );
+        """)
+
+        # 15. Bảng Hàng đợi Đề xuất Học hỏi & Tự tiến hoá (Sleep-Time Compute HITL Queue)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS agent_learning_proposals (
+            proposal_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            proposal_key TEXT UNIQUE,
+            target_layer TEXT NOT NULL DEFAULT 'EPISODE',
+            target_ref TEXT DEFAULT '',
+            title TEXT NOT NULL,
+            rationale TEXT NOT NULL,
+            proposed_payload_json TEXT NOT NULL DEFAULT '{}',
+            evidence_count INTEGER DEFAULT 1,
+            source_type TEXT DEFAULT 'SLEEP_CONSOLIDATION',
+            status TEXT NOT NULL DEFAULT 'PENDING_REVIEW',
+            reviewed_by TEXT,
+            review_note TEXT DEFAULT '',
+            reviewed_at TEXT,
+            applied_ref TEXT DEFAULT '',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_proposals_status_layer
+            ON agent_learning_proposals(status, target_layer, created_at DESC);
+        """)
+
+        # 16. Bảng Hồ sơ Giao tiếp & Ngữ cảnh Con người Động (`can_bo_context`)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS can_bo_context (
+            can_bo_id TEXT PRIMARY KEY,
+            vai_tro_dau_moi TEXT NOT NULL DEFAULT 'PRIMARY',
+            xung_ho_uu_tien TEXT DEFAULT 'Đồng chí',
+            giong_van TEXT NOT NULL DEFAULT 'THAN_THIEN',
+            trang_thai_hien_dien TEXT NOT NULL DEFAULT 'BINH_THUONG',
+            vang_mat_den TEXT DEFAULT '',
+            nguoi_thay_the_id TEXT DEFAULT '',
+            gio_tranh_lam_phien_json TEXT DEFAULT '{"lunch": ["11:30", "13:30"], "night": ["18:00", "07:00"], "sunday": true}',
+            kenh_uu_tien TEXT DEFAULT 'zalo_magic_link',
+            ghi_chu_con_nguoi TEXT DEFAULT '',
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+
+        # 17. Bảng Chiến dịch Thu thập Thông tin Chủ động (`collection_campaigns`)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS collection_campaigns (
+            campaign_id TEXT PRIMARY KEY,
+            ten_chien_dich TEXT NOT NULL,
+            loai TEXT NOT NULL DEFAULT 'BC_TUAN',
+            mo_ta_yeu_cau TEXT DEFAULT '',
+            han_chot TEXT DEFAULT '',
+            bat_buoc_co_quans_json TEXT NOT NULL DEFAULT '["UBND"]',
+            approval_mode TEXT NOT NULL DEFAULT 'STRICT_ALL',
+            trang_thai TEXT NOT NULL DEFAULT 'DANG_THU',
+            drive_output_url TEXT DEFAULT '',
+            output_file_path TEXT DEFAULT '',
+            created_by TEXT DEFAULT 'Ngô Hoàng Việt',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_campaigns_status
+            ON collection_campaigns(trang_thai, created_at DESC);
+        """)
+
+        # 18. Bảng Đầu mối Theo dõi từng Cơ quan trong Chiến dịch (`collection_targets`)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS collection_targets (
+            target_id TEXT PRIMARY KEY,
+            campaign_id TEXT NOT NULL,
+            co_quan_code TEXT NOT NULL,
+            co_quan_name TEXT DEFAULT '',
+            can_bo_id TEXT NOT NULL,
+            trang_thai TEXT NOT NULL DEFAULT 'CHUA_HOI',
+            hen_nhac_lai_luc TEXT DEFAULT '',
+            so_lan_nhac INTEGER NOT NULL DEFAULT 0,
+            magic_token TEXT UNIQUE,
+            magic_token_expires_at TEXT DEFAULT '',
+            rubric_json TEXT DEFAULT '[]',
+            collected_text TEXT DEFAULT '',
+            collected_files_json TEXT DEFAULT '[]',
+            missing_items_json TEXT DEFAULT '[]',
+            ly_do_ghi_nhan TEXT DEFAULT '',
+            last_inbound_at TEXT DEFAULT '',
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(campaign_id, co_quan_code)
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_targets_campaign_status
+            ON collection_targets(campaign_id, trang_thai);
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_targets_magic_token
+            ON collection_targets(magic_token);
+        """)
+
+        # 19. Bảng Hàng đợi Duyệt & Gửi Tin nhắn Đi HITL (`outbound_message_queue`)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS outbound_message_queue (
+            msg_id INTEGER PRIMARY KEY AUTOINCREMENT,
+            idempotency_key TEXT UNIQUE NOT NULL,
+            campaign_id TEXT DEFAULT '',
+            target_id TEXT DEFAULT '',
+            co_quan_code TEXT DEFAULT '',
+            can_bo_id TEXT DEFAULT '',
+            recipient_name TEXT DEFAULT '',
+            zalo_chat_id TEXT DEFAULT '',
+            msg_type TEXT NOT NULL DEFAULT 'INITIAL_ASK',
+            draft_text TEXT NOT NULL,
+            final_text TEXT DEFAULT '',
+            attachment_path TEXT DEFAULT '',
+            evaluator_flags_json TEXT DEFAULT '[]',
+            status TEXT NOT NULL DEFAULT 'PENDING_APPROVAL',
+            approved_by TEXT DEFAULT '',
+            approved_at TEXT DEFAULT '',
+            sent_at TEXT DEFAULT '',
+            zalo_msg_id TEXT DEFAULT '',
+            error_detail TEXT DEFAULT '',
+            expires_at TEXT DEFAULT '',
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        cursor.execute("""
+        CREATE INDEX IF NOT EXISTS idx_outbox_status_created
+            ON outbound_message_queue(status, created_at DESC);
+        """)
+
         # Đảm bảo tài khoản Quản trị viên của đồng chí Ngô Hoàng Việt luôn tồn tại
         cursor.execute("""
         INSERT INTO danh_ba_can_bo (can_bo_id, ho_ten, chuc_vu, co_quan, co_quan_code, co_quan_loai, so_dien_thoai, vai_tro, is_active)
@@ -430,6 +672,9 @@ def init_database() -> None:
             so_dien_thoai = '0327777707',
             vai_tro = 'admin';
         """)
+
+        # Chuẩn hoá co_quan_code bị gán nhầm và đảm bảo đủ 06 đầu mối cơ quan chính thức
+        _ensure_six_agency_liaisons_cursor(cursor)
 
         logger.info(f"Đã khởi tạo và kết nối thành công CSDL SQLite WAL: {DB_FILE}")
 
@@ -694,17 +939,34 @@ def get_tasks(
 
 
 def update_task_status(task_id: str, trang_thai: str, ket_qua: str = "") -> bool:
-    """Cập nhật trạng thái nhiệm vụ (Hoàn thành / Đang thực hiện / v.v.)."""
+    """
+    Cập nhật trạng thái nhiệm vụ (Hoàn thành / Đang thực hiện / Chưa thực hiện / Quá hạn).
+    Chuẩn hoá nhất quán giữa `trang_thai` và `completed_at`:
+    - Nếu là trạng thái hoàn thành -> chuẩn hoá 'Hoàn thành' và bảo đảm có `completed_at`.
+    - Nếu chuyển về chưa hoàn thành -> đặt `completed_at = NULL` để tránh mâu thuẫn dữ liệu.
+    """
+    norm_raw = str(trang_thai or "").strip()
+    is_done = norm_raw.lower() in ("hoàn thành", "hoan_thanh", "đã hoàn thành", "da_hoan_thanh", "done", "completed")
+    final_status = "Hoàn thành" if is_done else norm_raw
     with get_db_connection() as conn:
         cursor = conn.cursor()
-        completed_at = datetime.now().isoformat() if trang_thai == "Hoàn thành" else None
-        cursor.execute("""
-        UPDATE so_nhiem_vu
-        SET trang_thai = ?,
-            ket_qua_bao_cao = CASE WHEN ? != '' THEN ? ELSE ket_qua_bao_cao END,
-            completed_at = COALESCE(?, completed_at)
-        WHERE task_id = ?;
-        """, (trang_thai, ket_qua, ket_qua, completed_at, task_id))
+        if is_done:
+            completed_at = datetime.now().isoformat()
+            cursor.execute("""
+            UPDATE so_nhiem_vu
+            SET trang_thai = ?,
+                ket_qua_bao_cao = CASE WHEN ? != '' THEN ? ELSE ket_qua_bao_cao END,
+                completed_at = COALESCE(completed_at, ?)
+            WHERE task_id = ?;
+            """, (final_status, ket_qua, ket_qua, completed_at, task_id))
+        else:
+            cursor.execute("""
+            UPDATE so_nhiem_vu
+            SET trang_thai = ?,
+                ket_qua_bao_cao = CASE WHEN ? != '' THEN ? ELSE ket_qua_bao_cao END,
+                completed_at = NULL
+            WHERE task_id = ?;
+            """, (final_status, ket_qua, ket_qua, task_id))
         return cursor.rowcount > 0
 
 
@@ -2270,8 +2532,15 @@ def delete_auth_session(token: str) -> bool:
     return True
 
 
-def save_chat_session_state(session_id: str, attachments: List[Dict[str, Any]], pending: Any = None, awaiting: Any = None) -> bool:
-    """Lưu trữ bền vững danh sách tệp đính kèm và trạng thái phiên hội thoại vào SQLite WAL."""
+def save_chat_session_state(
+    session_id: str,
+    attachments: List[Dict[str, Any]],
+    pending: Any = None,
+    awaiting: Any = None,
+    rolling_summary: Optional[str] = None,
+    summary_turn_count: Optional[int] = None,
+) -> bool:
+    """Lưu trữ bền vững tệp đính kèm, trạng thái phiên và tóm tắt trượt vào SQLite WAL."""
     if not session_id:
         return False
     import time
@@ -2279,32 +2548,54 @@ def save_chat_session_state(session_id: str, attachments: List[Dict[str, Any]], 
     att_json = json.dumps(attachments or [], ensure_ascii=False)
     pending_json = json.dumps(pending, ensure_ascii=False) if pending else None
     awaiting_str = str(awaiting) if awaiting else None
+    insert_summary = rolling_summary if rolling_summary is not None else ""
+    insert_turn_count = int(summary_turn_count) if summary_turn_count is not None else 0
 
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-        INSERT OR REPLACE INTO phien_hoi_thoai_state (
-            session_id, attachments_json, pending_json, awaiting, last_active, updated_at
-        ) VALUES (?, ?, ?, ?, ?, datetime('now', 'localtime'));
-        """, (session_id, att_json, pending_json, awaiting_str, now))
+        INSERT INTO phien_hoi_thoai_state (
+            session_id, attachments_json, pending_json, awaiting,
+            rolling_summary, summary_turn_count, last_active, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
+        ON CONFLICT(session_id) DO UPDATE SET
+            attachments_json = excluded.attachments_json,
+            pending_json = excluded.pending_json,
+            awaiting = excluded.awaiting,
+            rolling_summary = COALESCE(?, phien_hoi_thoai_state.rolling_summary),
+            summary_turn_count = COALESCE(?, phien_hoi_thoai_state.summary_turn_count),
+            last_active = excluded.last_active,
+            updated_at = datetime('now', 'localtime');
+        """, (
+            session_id,
+            att_json,
+            pending_json,
+            awaiting_str,
+            insert_summary,
+            insert_turn_count,
+            now,
+            rolling_summary,
+            int(summary_turn_count) if summary_turn_count is not None else None,
+        ))
     return True
 
 
 def get_chat_session_state(session_id: str) -> Optional[Dict[str, Any]]:
-    """Đọc trạng thái phiên hội thoại và tệp đính kèm bền vững từ SQLite."""
+    """Đọc trạng thái phiên hội thoại, tệp đính kèm và tóm tắt trượt bền vững từ SQLite."""
     if not session_id:
         return None
     with get_db_connection() as conn:
         cursor = conn.cursor()
         cursor.execute("""
-        SELECT session_id, attachments_json, pending_json, awaiting, last_active
+        SELECT session_id, attachments_json, pending_json, awaiting,
+               rolling_summary, summary_turn_count, last_active
         FROM phien_hoi_thoai_state
         WHERE session_id = ?;
         """, (session_id,))
         row = cursor.fetchone()
         if not row:
             return None
-        
+
         atts = []
         try:
             if row["attachments_json"]:
@@ -2324,8 +2615,176 @@ def get_chat_session_state(session_id: str) -> Optional[Dict[str, Any]]:
             "attachments": atts,
             "pending": pending,
             "awaiting": row["awaiting"],
+            "rolling_summary": row["rolling_summary"] or "",
+            "summary_turn_count": int(row["summary_turn_count"] or 0),
             "last_active": row["last_active"],
         }
+
+
+def get_can_bo_by_zalo(zalo_chat_id: str, zalo_user_id: str = "") -> Optional[Dict[str, Any]]:
+    """Tra cứu cán bộ theo Zalo chat_id hoặc user_id (tránh khớp chuỗi rỗng)."""
+    chat_id_clean = str(zalo_chat_id or "").strip()
+    user_id_clean = str(zalo_user_id or "").strip()
+    if not chat_id_clean and not user_id_clean:
+        return None
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT * FROM danh_ba_can_bo
+        WHERE is_active = 1
+          AND ((? != '' AND zalo_chat_id = ?) OR (? != '' AND zalo_user_id = ?))
+        LIMIT 1;
+        """, (chat_id_clean, chat_id_clean, user_id_clean, user_id_clean))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+
+
+def get_recent_session_history(session_id: str, limit: int = 8) -> List[Dict[str, Any]]:
+    """Lấy các lượt hội thoại gần nhất của một phiên theo thứ tự thời gian tăng dần."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return []
+    safe_limit = max(1, min(int(limit or 8), 50))
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT id, session_id, channel, message_text, attachment_names, bot_reply, created_at
+        FROM nhat_ky_hoi_thoai
+        WHERE session_id = ?
+        ORDER BY id DESC
+        LIMIT ?;
+        """, (sid, safe_limit))
+        rows = [dict(r) for r in cursor.fetchall()]
+    rows.reverse()
+    return rows
+
+
+def log_telemetry_event(
+    event_type: str,
+    rule_code: str,
+    doc_type: str = "",
+    severity: str = "info",
+    session_id: str = "",
+    can_bo_id: Optional[str] = None,
+    vai_tro: str = "can_bo",
+    is_trusted: int = 1,
+    detail: Optional[Dict[str, Any]] = None,
+) -> int:
+    """Ghi nhận sự kiện telemetry (lỗi linter, chỉ đạo sửa dự thảo) kèm chốt chặn văn bản MẬT."""
+    detail_dict = detail or {}
+    detail_str = json.dumps(detail_dict, ensure_ascii=False)[:2000]
+    raw_values_text = "\n".join(str(v) for v in detail_dict.values()) if isinstance(detail_dict, dict) else str(detail_dict)
+    try:
+        from scripts.doc_reader import check_secret_document
+        is_sec_raw, _ = check_secret_document(raw_values_text)
+        is_sec_json, _ = check_secret_document(detail_str)
+        if is_sec_raw or is_sec_json:
+            logger.warning(f"[Telemetry] Từ chối ghi sự kiện {event_type}/{rule_code} vì phát hiện dấu hiệu MẬT.")
+            return 0
+    except ImportError:
+        pass
+    except Exception as sec_ex:
+        logger.debug(f"[Telemetry] Lỗi kiểm tra độ mật: {sec_ex}")
+
+    import re as _re
+    for _pat in (
+        r"(?:mật\s*khẩu|mat\s*khau|password)\s*[:=]\s*\S+",
+        r"AIza[0-9A-Za-z\-_]{20,}",
+        r"sk-[A-Za-z0-9]{20,}",
+        r"\botp\s*[:=]?\s*\d{6}\b",
+    ):
+        if _re.search(_pat, raw_values_text, _re.IGNORECASE) or _re.search(_pat, detail_str, _re.IGNORECASE):
+            logger.warning(f"[Telemetry] Từ chối ghi sự kiện {event_type}/{rule_code} vì phát hiện thông tin nhạy cảm/credentials.")
+            return 0
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO agent_telemetry_events (
+            event_type, doc_type, rule_code, severity, session_id,
+            can_bo_id, vai_tro, is_trusted, detail_json
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+        """, (
+            str(event_type or "").strip(),
+            str(doc_type or "").strip(),
+            str(rule_code or "").strip(),
+            str(severity or "info").strip(),
+            str(session_id or "").strip(),
+            can_bo_id,
+            str(vai_tro or "can_bo").strip(),
+            1 if is_trusted else 0,
+            detail_str,
+        ))
+        return int(cursor.lastrowid or 0)
+
+
+def get_telemetry_summary(
+    days: int = 30,
+    trusted_only: bool = True,
+    limit_recent: int = 20,
+) -> Dict[str, Any]:
+    """Tổng hợp thống kê telemetry học hỏi theo khoảng ngày và mức độ tin cậy."""
+    safe_days = max(1, min(int(days or 30), 365))
+    safe_recent = max(1, min(int(limit_recent or 20), 100))
+    window_expr = f"-{safe_days} days"
+    trust_clause = "AND is_trusted = 1" if trusted_only else ""
+
+    with get_db_connection() as conn:
+        cursor = conn.cursor()
+        cursor.execute(f"""
+        SELECT COUNT(*) AS cnt
+        FROM agent_telemetry_events
+        WHERE created_at >= datetime('now', ?) {trust_clause};
+        """, (window_expr,))
+        total_events = int(cursor.fetchone()["cnt"] or 0)
+
+        cursor.execute(f"""
+        SELECT event_type, COUNT(*) AS cnt
+        FROM agent_telemetry_events
+        WHERE created_at >= datetime('now', ?) {trust_clause}
+        GROUP BY event_type
+        ORDER BY cnt DESC;
+        """, (window_expr,))
+        by_event_type = {row["event_type"]: int(row["cnt"]) for row in cursor.fetchall()}
+
+        cursor.execute(f"""
+        SELECT event_type, rule_code, doc_type, COUNT(*) AS cnt, MAX(created_at) AS last_seen
+        FROM agent_telemetry_events
+        WHERE created_at >= datetime('now', ?) {trust_clause}
+        GROUP BY event_type, rule_code, doc_type
+        ORDER BY cnt DESC, last_seen DESC
+        LIMIT 15;
+        """, (window_expr,))
+        top_rules = [dict(row) for row in cursor.fetchall()]
+
+        cursor.execute(f"""
+        SELECT event_id, doc_type, rule_code, severity, session_id, can_bo_id,
+               vai_tro, is_trusted, detail_json, created_at
+        FROM agent_telemetry_events
+        WHERE event_type = 'CHAT_REVISE'
+          AND created_at >= datetime('now', ?) {trust_clause}
+        ORDER BY event_id DESC
+        LIMIT ?;
+        """, (window_expr, safe_recent))
+        recent_revisions = []
+        for row in cursor.fetchall():
+            item = dict(row)
+            try:
+                item["detail"] = json.loads(item.pop("detail_json") or "{}")
+            except Exception:
+                item["detail"] = {}
+                item.pop("detail_json", None)
+            recent_revisions.append(item)
+
+    return {
+        "window_days": safe_days,
+        "trusted_only": bool(trusted_only),
+        "total_events": total_events,
+        "by_event_type": by_event_type,
+        "top_rules": top_rules,
+        "recent_revisions": recent_revisions,
+    }
 
 
 def delete_chat_session_state(session_id: str) -> bool:
@@ -2718,6 +3177,535 @@ def mark_vb_di_processed(
                 tasks_created = MAX(dhtn_vb_di_processed.tasks_created, excluded.tasks_created),
                 processed_at = CURRENT_TIMESTAMP
         """, (str(eoffice_id).strip(), so_ky_hieu, ngay_tao, the_loai, status, int(rag_ingested), int(tasks_created)))
+
+
+# ==============================================================================
+# 16. AGENT HARNESS: 06 ĐẦU MỐI CƠ QUAN, NGỮ CẢNH CON NGƯỜI, CHIẾN DỊCH & OUTBOX
+# ==============================================================================
+
+_SIX_AGENCY_SEED = [
+    {
+        "can_bo_id": "CB-UBND-LINH",
+        "ho_ten": "Nguyễn Duy Lĩnh",
+        "chuc_vu": "Phó Chánh Văn phòng HĐND - UBND xã",
+        "co_quan": "Uỷ ban nhân dân xã",
+        "co_quan_code": "UBND",
+        "co_quan_loai": "chinh_quyen",
+        "so_dien_thoai": "0356160106",
+        "vai_tro": "can_bo",
+        "xung_ho_uu_tien": "Anh Lĩnh",
+        "giong_van": "THAN_THIEN",
+        "ghi_chu_con_nguoi": "Đầu mối tổng hợp chính của UBND xã (chốt chặn bắt buộc cho báo cáo tuần/tháng).",
+    },
+    {
+        "can_bo_id": "CB-BXDD-THUAN",
+        "ho_ten": "Phạm Cao Thuận",
+        "chuc_vu": "Trưởng Ban Xây dựng Đảng",
+        "co_quan": "Ban Xây dựng Đảng Đảng uỷ xã",
+        "co_quan_code": "BXDD",
+        "co_quan_loai": "co_quan_dang",
+        "so_dien_thoai": "",
+        "vai_tro": "lanh_dao_co_quan",
+        "xung_ho_uu_tien": "Anh Thuận",
+        "giong_van": "TRANG_TRONG",
+        "ghi_chu_con_nguoi": "Trưởng Ban Xây dựng Đảng — đã liên kết Zalo trên hệ thống.",
+    },
+    {
+        "can_bo_id": "CB-UBKT-NGUYEN",
+        "ho_ten": "Đường Sĩ Nguyên",
+        "chuc_vu": "Phó Chủ nhiệm UBKT Đảng uỷ",
+        "co_quan": "Uỷ ban Kiểm tra Đảng uỷ",
+        "co_quan_code": "UBKT",
+        "co_quan_loai": "co_quan_dang",
+        "so_dien_thoai": "",
+        "vai_tro": "lanh_dao_co_quan",
+        "xung_ho_uu_tien": "Anh Nguyên",
+        "giong_van": "TRANG_TRONG",
+        "ghi_chu_con_nguoi": "Đầu mối Uỷ ban Kiểm tra Đảng uỷ (tạm trống SĐT, bổ sung sau).",
+    },
+    {
+        "can_bo_id": "CB-MTTQ-QUOC",
+        "ho_ten": "Patâu A xá Quốc",
+        "chuc_vu": "Phó Chủ tịch UBMTTQVN xã",
+        "co_quan": "Cơ quan UBMTTQVN xã",
+        "co_quan_code": "MTTQ",
+        "co_quan_loai": "doan_the",
+        "so_dien_thoai": "",
+        "vai_tro": "lanh_dao_co_quan",
+        "xung_ho_uu_tien": "Anh Quốc",
+        "giong_van": "THAN_THIEN",
+        "ghi_chu_con_nguoi": "Đầu mối Cơ quan UBMTTQVN xã & công tác dân vận (tạm trống SĐT, bổ sung sau).",
+    },
+    {
+        "can_bo_id": "CB-CAX-PHU",
+        "ho_ten": "Nguyễn Thành Phú",
+        "chuc_vu": "Cán bộ đầu mối Công an xã",
+        "co_quan": "Công an xã",
+        "co_quan_code": "CAX",
+        "co_quan_loai": "luc_luong_vu_trang",
+        "so_dien_thoai": "",
+        "vai_tro": "can_bo",
+        "xung_ho_uu_tien": "Anh Phú",
+        "giong_van": "NGAN_GON",
+        "ghi_chu_con_nguoi": "Đầu mối Công an xã — lưu ý chặn tuyệt đối tài liệu Mật (ANTT, Đề án 06).",
+    },
+    {
+        "can_bo_id": "CB-QSX-QUE",
+        "ho_ten": "Nguyễn Ngọc Quế",
+        "chuc_vu": "Cán bộ đầu mối Ban CHQS xã",
+        "co_quan": "Ban Chỉ huy Quân sự xã",
+        "co_quan_code": "QSX",
+        "co_quan_loai": "luc_luong_vu_trang",
+        "so_dien_thoai": "",
+        "vai_tro": "can_bo",
+        "xung_ho_uu_tien": "Anh Quế",
+        "giong_van": "NGAN_GON",
+        "ghi_chu_con_nguoi": "Đầu mối Ban Chỉ huy Quân sự xã — lưu ý chặn tuyệt đối tài liệu Mật quốc phòng.",
+    },
+]
+
+
+def _ensure_six_agency_liaisons_cursor(cursor) -> None:
+    """
+    Chuẩn hoá co_quan_code bị gán nhầm 'VPDU' ở dữ liệu cũ và bảo đảm 06 đầu mối cơ quan
+    luôn tồn tại kèm hồ sơ can_bo_context (tuyệt đối bảo toàn zalo_chat_id và SĐT hiện có).
+    """
+    # 1. Sửa các bản ghi cũ bị gán nhầm co_quan_code = 'VPDU'
+    cursor.execute("""
+        UPDATE danh_ba_can_bo
+        SET co_quan_code = 'BXDD', updated_at = CURRENT_TIMESTAMP
+        WHERE co_quan_code = 'VPDU'
+          AND (lower(co_quan) LIKE '%xây dựng đảng%' OR lower(chuc_vu) LIKE '%xây dựng đảng%')
+    """)
+    cursor.execute("""
+        UPDATE danh_ba_can_bo
+        SET co_quan_code = 'DU', vai_tro = 'lanh_dao_thuong_truc', updated_at = CURRENT_TIMESTAMP
+        WHERE co_quan_code = 'VPDU'
+          AND (lower(chuc_vu) LIKE '%bí thư đảng%' OR lower(co_quan) IN ('đảng ủy xã', 'đảng uỷ xã'))
+    """)
+    cursor.execute("""
+        UPDATE danh_ba_can_bo
+        SET co_quan_code = 'HDND', updated_at = CURRENT_TIMESTAMP
+        WHERE co_quan_code = 'VPDU'
+          AND (lower(co_quan) LIKE '%hội đồng nhân dân%' OR lower(chuc_vu) LIKE '%hđnd%')
+    """)
+
+    # 2. Seed/đồng bộ 06 đầu mối cơ quan (không tạo trùng người đã có theo họ tên)
+    for item in _SIX_AGENCY_SEED:
+        cursor.execute(
+            "SELECT can_bo_id, so_dien_thoai FROM danh_ba_can_bo WHERE can_bo_id = ? OR lower(trim(ho_ten)) = lower(trim(?)) LIMIT 1",
+            (item["can_bo_id"], item["ho_ten"]),
+        )
+        existing = cursor.fetchone()
+        if existing:
+            target_cb_id = existing["can_bo_id"]
+            cur_phone = (existing["so_dien_thoai"] or "").strip()
+            new_phone = cur_phone if cur_phone else item["so_dien_thoai"]
+            cursor.execute("""
+                UPDATE danh_ba_can_bo
+                SET co_quan = ?, co_quan_code = ?, co_quan_loai = ?,
+                    so_dien_thoai = ?, updated_at = CURRENT_TIMESTAMP
+                WHERE can_bo_id = ?
+            """, (item["co_quan"], item["co_quan_code"], item["co_quan_loai"], new_phone, target_cb_id))
+        else:
+            target_cb_id = item["can_bo_id"]
+            cursor.execute("""
+                INSERT INTO danh_ba_can_bo (
+                    can_bo_id, ho_ten, chuc_vu, co_quan, co_quan_code, co_quan_loai,
+                    so_dien_thoai, vai_tro, is_active
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)
+            """, (
+                target_cb_id,
+                item["ho_ten"],
+                item["chuc_vu"],
+                item["co_quan"],
+                item["co_quan_code"],
+                item["co_quan_loai"],
+                item["so_dien_thoai"],
+                item["vai_tro"],
+            ))
+
+        cursor.execute("""
+            INSERT INTO can_bo_context (
+                can_bo_id, vai_tro_dau_moi, xung_ho_uu_tien, giong_van, ghi_chu_con_nguoi
+            ) VALUES (?, 'PRIMARY', ?, ?, ?)
+            ON CONFLICT(can_bo_id) DO NOTHING
+        """, (target_cb_id, item["xung_ho_uu_tien"], item["giong_van"], item["ghi_chu_con_nguoi"]))
+
+
+def get_can_bo_with_context(can_bo_id: str) -> Optional[Dict[str, Any]]:
+    """Lấy thông tin cán bộ kết hợp ngữ cảnh giao tiếp động `can_bo_context`."""
+    with get_db_connection() as conn:
+        row = conn.execute("""
+            SELECT c.*,
+                   COALESCE(ctx.vai_tro_dau_moi, 'PRIMARY') AS vai_tro_dau_moi,
+                   COALESCE(ctx.xung_ho_uu_tien, 'Đồng chí') AS xung_ho_uu_tien,
+                   COALESCE(ctx.giong_van, 'THAN_THIEN') AS giong_van,
+                   COALESCE(ctx.trang_thai_hien_dien, 'BINH_THUONG') AS trang_thai_hien_dien,
+                   COALESCE(ctx.vang_mat_den, '') AS vang_mat_den,
+                   COALESCE(ctx.nguoi_thay_the_id, '') AS nguoi_thay_the_id,
+                   COALESCE(ctx.gio_tranh_lam_phien_json, '{}') AS gio_tranh_lam_phien_json,
+                   COALESCE(ctx.kenh_uu_tien, 'zalo_magic_link') AS kenh_uu_tien,
+                   COALESCE(ctx.ghi_chu_con_nguoi, '') AS ghi_chu_con_nguoi
+            FROM danh_ba_can_bo c
+            LEFT JOIN can_bo_context ctx ON ctx.can_bo_id = c.can_bo_id
+            WHERE c.can_bo_id = ?
+        """, (can_bo_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def get_agency_liaisons(co_quan_code: Optional[str] = None) -> List[Dict[str, Any]]:
+    """Lấy danh sách đầu mối kèm hồ sơ con người động (ưu tiên PRIMARY -> BACKUP -> HEAD)."""
+    with get_db_connection() as conn:
+        sql = """
+            SELECT c.*,
+                   COALESCE(ctx.vai_tro_dau_moi, 'PRIMARY') AS vai_tro_dau_moi,
+                   COALESCE(ctx.xung_ho_uu_tien, 'Đồng chí') AS xung_ho_uu_tien,
+                   COALESCE(ctx.giong_van, 'THAN_THIEN') AS giong_van,
+                   COALESCE(ctx.trang_thai_hien_dien, 'BINH_THUONG') AS trang_thai_hien_dien,
+                   COALESCE(ctx.vang_mat_den, '') AS vang_mat_den,
+                   COALESCE(ctx.nguoi_thay_the_id, '') AS nguoi_thay_the_id,
+                   COALESCE(ctx.gio_tranh_lam_phien_json, '{}') AS gio_tranh_lam_phien_json,
+                   COALESCE(ctx.kenh_uu_tien, 'zalo_magic_link') AS kenh_uu_tien,
+                   COALESCE(ctx.ghi_chu_con_nguoi, '') AS ghi_chu_con_nguoi
+            FROM danh_ba_can_bo c
+            LEFT JOIN can_bo_context ctx ON ctx.can_bo_id = c.can_bo_id
+            WHERE c.is_active = 1
+        """
+        params: List[Any] = []
+        if co_quan_code:
+            sql += " AND upper(c.co_quan_code) = ?"
+            params.append(co_quan_code.strip().upper())
+        else:
+            sql += " AND upper(c.co_quan_code) IN ('UBND', 'BXDD', 'UBKT', 'MTTQ', 'CAX', 'QSX')"
+        sql += """
+            ORDER BY c.co_quan_code,
+                     CASE COALESCE(ctx.vai_tro_dau_moi, 'PRIMARY')
+                         WHEN 'PRIMARY' THEN 1
+                         WHEN 'BACKUP' THEN 2
+                         WHEN 'HEAD' THEN 3
+                         ELSE 4
+                     END,
+                     c.can_bo_id
+        """
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def upsert_can_bo_context(can_bo_id: str, **fields) -> Dict[str, Any]:
+    """Cập nhật trạng thái con người động (vắng mặt, uỷ quyền, xưng hô, giọng văn, ghi chú)."""
+    allowed = {
+        "vai_tro_dau_moi",
+        "xung_ho_uu_tien",
+        "giong_van",
+        "trang_thai_hien_dien",
+        "vang_mat_den",
+        "nguoi_thay_the_id",
+        "gio_tranh_lam_phien_json",
+        "kenh_uu_tien",
+        "ghi_chu_con_nguoi",
+    }
+    clean = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    with get_db_connection() as conn:
+        conn.execute("INSERT OR IGNORE INTO can_bo_context (can_bo_id) VALUES (?)", (can_bo_id,))
+        if clean:
+            set_clause = ", ".join(f"{k} = ?" for k in clean)
+            vals = list(clean.values()) + [can_bo_id]
+            conn.execute(
+                f"UPDATE can_bo_context SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE can_bo_id = ?",
+                vals,
+            )
+    return get_can_bo_with_context(can_bo_id) or {"can_bo_id": can_bo_id}
+
+
+def create_collection_campaign(campaign: Dict[str, Any]) -> Dict[str, Any]:
+    """Tạo mới chiến dịch thu thập thông tin cho 06 cơ quan."""
+    with get_db_connection() as conn:
+        conn.execute("""
+            INSERT INTO collection_campaigns (
+                campaign_id, ten_chien_dich, loai, mo_ta_yeu_cau, han_chot,
+                bat_buoc_co_quans_json, approval_mode, trang_thai, created_by
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            campaign["campaign_id"],
+            campaign["ten_chien_dich"],
+            campaign.get("loai", "BC_TUAN"),
+            campaign.get("mo_ta_yeu_cau", ""),
+            campaign.get("han_chot", ""),
+            json.dumps(campaign.get("bat_buoc_co_quans", ["UBND"]), ensure_ascii=False),
+            campaign.get("approval_mode", "STRICT_ALL"),
+            campaign.get("trang_thai", "DANG_THU"),
+            campaign.get("created_by", "Ngô Hoàng Việt"),
+        ))
+    return get_collection_campaign(campaign["campaign_id"]) or campaign
+
+
+def get_collection_campaign(campaign_id: str) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM collection_campaigns WHERE campaign_id = ?",
+            (campaign_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def list_collection_campaigns(trang_thai: Optional[str] = None, limit: int = 20) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        sql = "SELECT * FROM collection_campaigns"
+        params: List[Any] = []
+        if trang_thai:
+            sql += " WHERE trang_thai = ?"
+            params.append(trang_thai)
+        sql += " ORDER BY created_at DESC LIMIT ?"
+        params.append(int(limit))
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def update_collection_campaign(campaign_id: str, **fields) -> Optional[Dict[str, Any]]:
+    allowed = {"trang_thai", "approval_mode", "han_chot", "drive_output_url", "output_file_path", "mo_ta_yeu_cau"}
+    clean = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if not clean:
+        return get_collection_campaign(campaign_id)
+    with get_db_connection() as conn:
+        set_clause = ", ".join(f"{k} = ?" for k in clean)
+        conn.execute(
+            f"UPDATE collection_campaigns SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE campaign_id = ?",
+            list(clean.values()) + [campaign_id],
+        )
+    return get_collection_campaign(campaign_id)
+
+
+def upsert_collection_target(target: Dict[str, Any]) -> Dict[str, Any]:
+    with get_db_connection() as conn:
+        conn.execute("""
+            INSERT INTO collection_targets (
+                target_id, campaign_id, co_quan_code, co_quan_name, can_bo_id,
+                trang_thai, hen_nhac_lai_luc, so_lan_nhac, magic_token, magic_token_expires_at,
+                rubric_json, collected_text, collected_files_json, missing_items_json, ly_do_ghi_nhan
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(campaign_id, co_quan_code) DO UPDATE SET
+                can_bo_id = excluded.can_bo_id,
+                trang_thai = excluded.trang_thai,
+                hen_nhac_lai_luc = excluded.hen_nhac_lai_luc,
+                so_lan_nhac = excluded.so_lan_nhac,
+                rubric_json = excluded.rubric_json,
+                collected_text = excluded.collected_text,
+                collected_files_json = excluded.collected_files_json,
+                missing_items_json = excluded.missing_items_json,
+                ly_do_ghi_nhan = excluded.ly_do_ghi_nhan,
+                updated_at = CURRENT_TIMESTAMP
+        """, (
+            target["target_id"],
+            target["campaign_id"],
+            target["co_quan_code"].upper(),
+            target.get("co_quan_name", ""),
+            target["can_bo_id"],
+            target.get("trang_thai", "CHUA_HOI"),
+            target.get("hen_nhac_lai_luc", ""),
+            int(target.get("so_lan_nhac", 0)),
+            target.get("magic_token"),
+            target.get("magic_token_expires_at", ""),
+            target.get("rubric_json", "[]"),
+            target.get("collected_text", ""),
+            target.get("collected_files_json", "[]"),
+            target.get("missing_items_json", "[]"),
+            target.get("ly_do_ghi_nhan", ""),
+        ))
+    return get_collection_target(target["target_id"]) or target
+
+
+def get_collection_target(target_id: str) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM collection_targets WHERE target_id = ?",
+            (target_id,),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def get_collection_target_by_token(magic_token: str) -> Optional[Dict[str, Any]]:
+    if not magic_token:
+        return None
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM collection_targets WHERE magic_token = ?",
+            (magic_token.strip(),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def list_collection_targets(campaign_id: str) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        return [
+            dict(r)
+            for r in conn.execute(
+                """
+                SELECT t.*, c.ho_ten AS can_bo_ten, c.chuc_vu, c.zalo_chat_id, c.so_dien_thoai
+                FROM collection_targets t
+                LEFT JOIN danh_ba_can_bo c ON c.can_bo_id = t.can_bo_id
+                WHERE t.campaign_id = ?
+                ORDER BY CASE t.co_quan_code
+                    WHEN 'UBND' THEN 1
+                    WHEN 'BXDD' THEN 2
+                    WHEN 'UBKT' THEN 3
+                    WHEN 'MTTQ' THEN 4
+                    WHEN 'CAX' THEN 5
+                    WHEN 'QSX' THEN 6
+                    ELSE 7
+                END
+                """,
+                (campaign_id,),
+            ).fetchall()
+        ]
+
+
+def get_open_target_for_cadre(can_bo_id: str) -> Optional[Dict[str, Any]]:
+    """Tìm đầu mối chiến dịch đang mở gần nhất gắn với 1 cán bộ cụ thể (cho Inbound Interceptor)."""
+    if not can_bo_id:
+        return None
+    with get_db_connection() as conn:
+        row = conn.execute("""
+            SELECT t.*, cp.ten_chien_dich, cp.loai AS campaign_loai, cp.han_chot, cp.approval_mode
+            FROM collection_targets t
+            JOIN collection_campaigns cp ON cp.campaign_id = t.campaign_id
+            WHERE t.can_bo_id = ?
+              AND cp.trang_thai IN ('DANG_THU', 'DU_DIEU_KIEN')
+              AND t.trang_thai NOT IN ('HOAN_THANH', 'KHONG_PHAT_SINH', 'HUMAN_HANDOFF')
+            ORDER BY cp.created_at DESC
+            LIMIT 1
+        """, (can_bo_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def update_collection_target(target_id: str, **fields) -> Optional[Dict[str, Any]]:
+    allowed = {
+        "can_bo_id",
+        "trang_thai",
+        "hen_nhac_lai_luc",
+        "so_lan_nhac",
+        "collected_text",
+        "collected_files_json",
+        "missing_items_json",
+        "ly_do_ghi_nhan",
+        "last_inbound_at",
+    }
+    clean = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if not clean:
+        return get_collection_target(target_id)
+    with get_db_connection() as conn:
+        set_clause = ", ".join(f"{k} = ?" for k in clean)
+        conn.execute(
+            f"UPDATE collection_targets SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE target_id = ?",
+            list(clean.values()) + [target_id],
+        )
+    return get_collection_target(target_id)
+
+
+def enqueue_outbound_message(msg: Dict[str, Any]) -> Tuple[bool, Dict[str, Any]]:
+    """
+    Xếp tin nhắn vào Hàng đợi Duyệt HITL (`outbound_message_queue`) với chống trùng `idempotency_key`.
+    Trả về `(created_new: bool, row: dict)`.
+    """
+    idem_key = str(msg["idempotency_key"]).strip()
+    with get_db_connection() as conn:
+        existing = conn.execute(
+            "SELECT * FROM outbound_message_queue WHERE idempotency_key = ?",
+            (idem_key,),
+        ).fetchone()
+        if existing:
+            return False, dict(existing)
+
+        cur = conn.execute("""
+            INSERT INTO outbound_message_queue (
+                idempotency_key, campaign_id, target_id, co_quan_code, can_bo_id,
+                recipient_name, zalo_chat_id, msg_type, draft_text, final_text,
+                attachment_path, evaluator_flags_json, status, expires_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            idem_key,
+            msg.get("campaign_id", ""),
+            msg.get("target_id", ""),
+            msg.get("co_quan_code", ""),
+            msg.get("can_bo_id", ""),
+            msg.get("recipient_name", ""),
+            msg.get("zalo_chat_id", ""),
+            msg.get("msg_type", "INITIAL_ASK"),
+            msg["draft_text"],
+            msg.get("final_text", ""),
+            msg.get("attachment_path", ""),
+            json.dumps(msg.get("evaluator_flags", []), ensure_ascii=False),
+            msg.get("status", "PENDING_APPROVAL"),
+            msg.get("expires_at", ""),
+        ))
+        row = conn.execute(
+            "SELECT * FROM outbound_message_queue WHERE msg_id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+        return True, dict(row)
+
+
+def get_outbound_message(msg_id: int) -> Optional[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        row = conn.execute(
+            "SELECT * FROM outbound_message_queue WHERE msg_id = ?",
+            (int(msg_id),),
+        ).fetchone()
+        return dict(row) if row else None
+
+
+def list_outbound_messages(
+    status: Optional[str] = "PENDING_APPROVAL",
+    campaign_id: Optional[str] = None,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    with get_db_connection() as conn:
+        sql = "SELECT * FROM outbound_message_queue WHERE 1=1"
+        params: List[Any] = []
+        if status:
+            sql += " AND status = ?"
+            params.append(status)
+        if campaign_id:
+            sql += " AND campaign_id = ?"
+            params.append(campaign_id)
+        sql += " ORDER BY msg_id ASC LIMIT ?"
+        params.append(int(limit))
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+
+
+def update_outbound_message(msg_id: int, **fields) -> Optional[Dict[str, Any]]:
+    allowed = {
+        "final_text",
+        "status",
+        "approved_by",
+        "approved_at",
+        "sent_at",
+        "zalo_msg_id",
+        "error_detail",
+        "zalo_chat_id",
+        "attachment_path",
+    }
+    clean = {k: v for k, v in fields.items() if k in allowed and v is not None}
+    if not clean:
+        return get_outbound_message(msg_id)
+    with get_db_connection() as conn:
+        set_clause = ", ".join(f"{k} = ?" for k in clean)
+        conn.execute(
+            f"UPDATE outbound_message_queue SET {set_clause}, updated_at = CURRENT_TIMESTAMP WHERE msg_id = ?",
+            list(clean.values()) + [int(msg_id)],
+        )
+    return get_outbound_message(msg_id)
+
+
+def expire_stale_outbound_messages(now_iso: str) -> int:
+    """Đánh dấu EXPIRED cho các tin chờ duyệt đã quá hạn để không bao giờ gửi tin lỗi thời."""
+    with get_db_connection() as conn:
+        cur = conn.execute("""
+            UPDATE outbound_message_queue
+            SET status = 'EXPIRED', updated_at = CURRENT_TIMESTAMP
+            WHERE status = 'PENDING_APPROVAL'
+              AND expires_at != ''
+              AND expires_at < ?
+        """, (now_iso,))
+        return cur.rowcount
 
 
 # Khởi tạo bảng ngay khi import module
