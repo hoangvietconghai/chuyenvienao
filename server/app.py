@@ -29,7 +29,10 @@ from server.logger import get_logger
 from server.routers.admin import router as admin_router
 from server.routers.auth import router as auth_router
 from server.routers.chat import router as chat_router
+from server.routers.harness import router as harness_router
+from server.routers.intake import router as intake_router
 from server.routers.knowledge import router as knowledge_router, search_router
+from server.routers.memory import router as memory_router
 from server.routers.zalo_webhook import router as zalo_router
 from server.services import scheduler_service
 from server.services import zalo_bot_service
@@ -57,6 +60,12 @@ app.add_middleware(
 async def startup_event():
     logger.info("Chuyên viên ảo khởi động thành công trên http://%s:%s", SERVER_HOST, SERVER_PORT)
     logger.info("Cấu hình CORS origins được phép: %s", CORS_ORIGINS)
+    # Khởi tạo các sự thật tổ chức cốt lõi (idempotent) vào agent_memory_facts
+    try:
+        from server.services import memory_service
+        memory_service.seed_default_org_facts()
+    except Exception as mem_ex:
+        logger.warning("Không thể khởi tạo dữ liệu trí nhớ mặc định: %s", mem_ex)
     # Khởi động bộ lập lịch tự động và chạy khởi động bù
     scheduler_service.start_scheduler()
     # Khởi động Zalo Bot (Webhook hoặc Long Polling tự động)
@@ -81,6 +90,9 @@ app.include_router(auth_router)
 app.include_router(chat_router)
 app.include_router(knowledge_router)
 app.include_router(search_router)
+app.include_router(memory_router)
+app.include_router(harness_router)
+app.include_router(intake_router)
 app.include_router(admin_router)
 app.include_router(zalo_router)
 

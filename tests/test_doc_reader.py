@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-scripts/test_doc_reader.py
+tests/test_doc_reader.py
 ==========================
 Bộ Unit Test tổng hợp cho:
 1. scripts/doc_reader.py (v2): DOCX xen kẽ đoạn/bảng, PDF trích xuất bảng Markdown,

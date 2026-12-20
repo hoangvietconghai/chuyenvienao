@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 # -*- coding: utf-8 -*-
 """
-scripts/test_rag_20_personas.py
+tests/test_rag_20_personas.py
 ===============================
 Bộ đánh giá toàn diện 44 tình huống thực tế (mở rộng từ 20 personas gốc) cho
 Hệ thống Hybrid RAG Multi-Vector 3.072 chiều, Đồ thị Liên kết 2 chiều & Bảo mật API RAG

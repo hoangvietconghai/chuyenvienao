@@ -29,6 +29,10 @@ from pathlib import Path
 from datetime import datetime
 from typing import List, Dict, Any, Optional
 
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
 if hasattr(sys.stdout, 'reconfigure'):
     sys.stdout.reconfigure(encoding='utf-8')
 
@@ -147,7 +151,8 @@ class PartyDocumentBuilder:
         "BC": "Bao_cao",
         "TTr": "To_trinh",
         "CT": "Chi_thi",
-        "CTR": "Chuong_trinh"
+        "CTR": "Chuong_trinh",
+        "GM": "Giay_moi"
     }
 
     TYPE_LABELS = {
@@ -159,7 +164,8 @@ class PartyDocumentBuilder:
         "BC": "BÁO CÁO",
         "TTr": "TỜ TRÌNH",
         "CT": "CHỈ THỊ",
-        "CTR": "CHƯƠNG TRÌNH"
+        "CTR": "CHƯƠNG TRÌNH",
+        "GM": "GIẤY MỜI"
     }
 
     DOC_TYPE_ALIASES = {
@@ -174,6 +180,7 @@ class PartyDocumentBuilder:
         "TTR": "TTr",
         "CT": "CT",
         "CTR": "CTR",
+        "GM": "GM",
     }
 
     def __init__(self, data: dict):
@@ -446,7 +453,7 @@ class PartyDocumentBuilder:
                 r.font.bold = True
 
         # Khối Kính gửi: BẢNG 1 HÀNG 2 CỘT ẨN VIỀN (Chỉ áp dụng cho Công văn và Tờ trình)
-        kinh_gui = self.data.get("kinh_gui", []) if self.doc_type in ("CV", "TTr") else []
+        kinh_gui = self.data.get("kinh_gui", []) if self.doc_type in ("CV", "TTr", "GM") else []
         if kinh_gui:
             if isinstance(kinh_gui, str):
                 if "\n" in kinh_gui:
@@ -1054,9 +1061,37 @@ class PartyDocumentBuilder:
 # 3. INTERFACE FUNCTIONS & CLI
 # ==============================================================================
 
-def export_party_document(data: dict, output_path: str = None) -> str:
-    """Hàm công khai nhận dict dữ liệu và xuất ra file Word."""
-    builder = PartyDocumentBuilder(data)
+def export_party_document(
+    data: dict,
+    output_path: str = None,
+    run_linter: bool = True,
+    emit_telemetry: bool = False,
+    source_text: str = "",
+    telemetry_session_id: str = "antigravity_export",
+) -> str:
+    """Hàm công khai nhận dict dữ liệu, tự hậu kiểm HD 05 (tùy chọn) và xuất ra file Word."""
+    working_data = data
+    if run_linter and isinstance(data, dict):
+        try:
+            from server.services import doc_linter
+
+            lint_res = doc_linter.lint_and_fix_payload(data, source_text=source_text or "")
+            if isinstance(lint_res.get("payload"), dict):
+                working_data = lint_res["payload"]
+            if emit_telemetry:
+                doc_linter.record_lint_telemetry(
+                    lint_res,
+                    doc_type=str(working_data.get("doc_type") or ""),
+                    session_id=telemetry_session_id,
+                    vai_tro="admin_antigravity",
+                    is_trusted=1,
+                )
+        except ImportError:
+            pass
+        except Exception as ex:
+            print(f"[CẢNH BÁO] Không chạy được doc_linter trước khi xuất Word: {ex}", file=sys.stderr)
+
+    builder = PartyDocumentBuilder(working_data)
     builder.build_header()
     builder.build_title_section()
     builder.build_body()
@@ -1395,6 +1430,9 @@ if __name__ == "__main__":
     parser.add_argument("--input", "-i", type=str, help="Đường dẫn tệp JSON chứa cấu trúc dữ liệu văn bản.")
     parser.add_argument("--output", "-o", type=str, help="Đường dẫn tệp docx đầu ra mong muốn.")
     parser.add_argument("--demo", action="store_true", help="Chạy chế độ sinh thử nghiệm các mẫu văn bản chuẩn.")
+    parser.add_argument("--no-lint", action="store_true", help="Bỏ qua bước hậu kiểm tự động doc_linter trước khi xuất.")
+    parser.add_argument("--no-telemetry", action="store_true", help="Không ghi sự kiện telemetry vào SQLite khi xuất qua CLI.")
+    parser.add_argument("--source-text", type=str, default="", help="Đường dẫn hoặc nội dung văn bản nguồn để hậu kiểm số liệu.")
 
     args = parser.parse_args()
 
@@ -1406,6 +1444,44 @@ if __name__ == "__main__":
             sys.exit(1)
         with open(args.input, "r", encoding="utf-8") as f:
             doc_data = json.load(f)
-        export_party_document(doc_data, args.output)
+
+        source_txt = args.source_text or ""
+        if source_txt and os.path.isfile(source_txt):
+            try:
+                source_txt = Path(source_txt).read_text(encoding="utf-8", errors="ignore")
+            except Exception:
+                pass
+
+        working_data = doc_data
+        if not args.no_lint and isinstance(doc_data, dict):
+            try:
+                from server.services import doc_linter
+
+                lint_res = doc_linter.lint_and_fix_payload(doc_data, source_text=source_txt)
+                if isinstance(lint_res.get("payload"), dict):
+                    working_data = lint_res["payload"]
+                if lint_res.get("auto_fixes"):
+                    print("[DOC_LINTER] Tự động chuẩn hoá:")
+                    for fix in lint_res["auto_fixes"]:
+                        print(f"  - {fix}")
+                if lint_res.get("warnings"):
+                    print("[DOC_LINTER] Cảnh báo cần lưu ý:")
+                    for w in lint_res["warnings"]:
+                        msg = w.get("message", w) if isinstance(w, dict) else str(w)
+                        print(f"  - {msg}")
+                if not args.no_telemetry:
+                    cnt = doc_linter.record_lint_telemetry(
+                        lint_res,
+                        doc_type=str(working_data.get("doc_type") or ""),
+                        session_id="antigravity_cli",
+                        vai_tro="admin_antigravity",
+                        is_trusted=1,
+                    )
+                    if cnt > 0:
+                        print(f"[TELEMETRY] Đã ghi {cnt} sự kiện học hỏi vào agent_telemetry_events.")
+            except Exception as ex:
+                print(f"[CẢNH BÁO] Lỗi doc_linter CLI: {ex}", file=sys.stderr)
+
+        export_party_document(working_data, args.output, run_linter=False)
     else:
         run_demo()

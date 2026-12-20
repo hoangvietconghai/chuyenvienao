@@ -29,11 +29,11 @@ def clean_markdown_for_zalo(text: str) -> str:
 
     # 2. Giữ nguyên cú pháp Markdown Link [Tên](url) để Zalo hiển thị Hyperlink chuyên nghiệp (không bung link dài)
 
-    # 3. Loại bỏ code inline `code` -> code
-    text = re.sub(r'`([^`]+)`', r'\1', text)
-
-    # 3. Loại bỏ code block ```code```
+    # 3. Loại bỏ code block ```code``` TRƯỚC inline code `code` để tránh ăn mất dấu backtick
     text = re.sub(r'```[a-zA-Z]*\n?(.*?)\n?```', r'\1', text, flags=re.DOTALL)
+
+    # 4. Loại bỏ code inline `code` -> code
+    text = re.sub(r'`([^`]+)`', r'\1', text)
 
     # 4. Làm sạch heading #, ##, ### ở đầu dòng
     def replace_heading(match):
@@ -137,6 +137,61 @@ def send_typing_action(chat_id: str) -> None:
         )
     except Exception:
         pass
+
+
+def send_file(
+    chat_id: str,
+    file_path: Optional[str] = None,
+    caption: str = "",
+    file_url: Optional[str] = None,
+    file_name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Gửi trực tiếp tệp văn bản (.docx, .pdf, .xlsx...) qua Zalo Bot API `/sendFile`.
+    Đã kiểm chứng thực tế trên Bot VPĐU Công Hải (gói BASIC hỗ trợ gửi file tới 50MB).
+    """
+    if not ZALO_API_TOKEN or not chat_id:
+        return None
+    url = f"https://bot-api.zaloplatforms.com/bot{ZALO_API_TOKEN}/sendFile"
+    clean_caption = clean_markdown_for_zalo(caption)[:1900] if caption else ""
+    try:
+        if file_path:
+            import os
+            if not os.path.exists(file_path):
+                logger.warning(f"send_file: không tìm thấy tệp cục bộ '{file_path}'")
+                return None
+            fname = file_name or os.path.basename(file_path)
+            with open(file_path, "rb") as fh:
+                data: Dict[str, Any] = {"chat_id": str(chat_id), "file_name": fname}
+                if clean_caption:
+                    data["caption"] = clean_caption
+                resp = requests.post(
+                    url,
+                    data=data,
+                    files={"file": (fname, fh)},
+                    timeout=30,
+                )
+            res_json = resp.json()
+            if not res_json.get("ok"):
+                logger.warning(f"Zalo sendFile (multipart) thất bại: {res_json}")
+            return res_json
+        elif file_url:
+            payload: Dict[str, Any] = {
+                "chat_id": str(chat_id),
+                "file_url": file_url,
+            }
+            if file_name:
+                payload["file_name"] = file_name
+            if clean_caption:
+                payload["caption"] = clean_caption
+            resp = requests.post(url, json=payload, timeout=20)
+            res_json = resp.json()
+            if not res_json.get("ok"):
+                logger.warning(f"Zalo sendFile (url) thất bại: {res_json}")
+            return res_json
+    except Exception as ex:
+        logger.error(f"Lỗi gọi Zalo sendFile tới {chat_id}: {ex}")
+    return None
 
 
 def download_file_from_url(url: str, dest_path: str, timeout: int = 30) -> bool:

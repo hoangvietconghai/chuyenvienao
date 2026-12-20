@@ -95,7 +95,7 @@
 ## III. MỤC TIÊU CHIẾN LƯỢC, KẾT QUẢ KINH TẾ & QUY HOẠCH PHÁT TRIỂN
 
 ### 1. Chỉ tiêu Kinh tế cốt lõi Nghị quyết Đại hội Đảng bộ xã lần thứ I (Nhiệm kỳ 2025 – 2030)
-*(Căn cứ Nghị quyết số 01-NQ/ĐH và Chương trình hành động số 23-CTr/ĐU — tuyệt đối không thay đổi các chỉ tiêu pháp lệnh này)*:
+*(Căn cứ Nghị quyết số 01-NQ/ĐH và Chương trình hành động số 78-CTr/ĐU thay thế 23-CTr/ĐU — tuyệt đối không thay đổi các chỉ tiêu pháp lệnh này)*:
 1. **Tốc độ tăng tổng giá trị sản phẩm trên địa bàn:** Đạt bình quân **11 – 12%/năm**.
 2. **Tốc độ tăng tổng thu ngân sách nhà nước trên địa bàn:** Đạt bình quân **12%/năm**.
 3. **Cơ cấu kinh tế đến năm 2030:** Tỷ trọng công nghiệp, xây dựng và dịch vụ chiếm **77 – 78%** trong tổng giá trị sản phẩm.

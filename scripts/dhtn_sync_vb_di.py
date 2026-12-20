@@ -512,6 +512,7 @@ def sync_vb_di(
     since_override: Optional[str] = None,
     limit: int = 30,
     dry_run: bool = False,
+    enable_diff: bool = True,
     min_delay: float = 4.0,
     max_delay: float = 6.5,
 ) -> Dict[str, Any]:
@@ -526,6 +527,7 @@ def sync_vb_di(
         "tasks_created": [],
         "tasks_without_deadline": [],
         "close_suggestions": [],
+        "diff_proposals_created": [],
         "errors": [],
     }
 
@@ -629,6 +631,28 @@ def sync_vb_di(
         close_hits = detect_completed_task_candidates(so_kh, r["trich_yeu"], full_text)
         summary["close_suggestions"].extend(close_hits)
 
+        # 4.5 Đối chiếu Gold Diff với dự thảo AI cục bộ (`van_ban_du_thao/`) để tạo đề xuất tự học
+        if enable_diff and len(full_text) >= 120:
+            try:
+                from server.services import memory_consolidator
+                diff_res = memory_consolidator.compare_signed_doc_with_local_drafts(
+                    so_ky_hieu=so_kh,
+                    doc_type=infer_doc_type_code(so_kh, r["the_loai"]),
+                    trich_yeu=r["trich_yeu"],
+                    signed_text=full_text,
+                    ngay_ban_hanh=r["ngay_tao"],
+                    eoffice_id=eid,
+                    dry_run=dry_run,
+                )
+                prop = diff_res.get("proposal") if isinstance(diff_res, dict) else None
+                if prop and prop.get("created"):
+                    chg_cnt = len(diff_res.get("changes") or [])
+                    summary["diff_proposals_created"].append(
+                        f"#{prop['proposal_id']} {so_kh} ({chg_cnt} điểm sửa)"
+                    )
+            except Exception as diff_ex:
+                logger.debug(f"[Sync VB đi] Bỏ qua lỗi Gold Diff cho {so_kh}: {diff_ex}")
+
         # 5. Checkpoint ngay từng văn bản
         if not dry_run:
             db_service.mark_vb_di_processed(
@@ -646,8 +670,8 @@ def sync_vb_di(
             notes=f"new={summary['processed_new']}, rag={summary['rag_ingested']}, tasks={len(summary['tasks_created'])}",
         )
 
-    # Gửi thông báo Zalo gọn cho đ/c Việt nếu có nhiệm vụ mới hoặc gợi ý đóng nhiệm vụ
-    if not dry_run and (summary["tasks_created"] or summary["close_suggestions"]):
+    # Gửi thông báo Zalo gọn cho đ/c Việt nếu có nhiệm vụ mới, gợi ý đóng nhiệm vụ hoặc đề xuất tự học
+    if not dry_run and (summary["tasks_created"] or summary["close_suggestions"] or summary["diff_proposals_created"]):
         lines = [
             f"🔄 **ĐỒNG BỘ VĂN BẢN ĐI ĐHTN ({summary['tu_ngay']} → {summary['den_ngay']})**",
             f"• Văn bản mới xử lý: **{summary['processed_new']}** (Nạp RAG: **{summary['rag_ingested']}**)",
@@ -664,6 +688,10 @@ def sync_vb_di(
             lines.append("\n✅ **GỢI Ý ĐÓNG NHIỆM VỤ ĐÃ CÓ VĂN BẢN ĐẦU RA:**")
             for item in summary["close_suggestions"][:8]:
                 lines.append(f"- {item}")
+        if summary["diff_proposals_created"]:
+            lines.append("\n🧠 **ĐỀ XUẤT TỰ HỌC TỪ DIFF VĂN BẢN ĐÃ KÝ (gõ /duyet_hoc để duyệt):**")
+            for item in summary["diff_proposals_created"][:8]:
+                lines.append(f"- {item}")
         msg = "\n".join(lines)
         for cid in ADMIN_ZALO_IDS:
             zalo_api.send_message(cid, msg)
@@ -677,6 +705,7 @@ def main():
     parser.add_argument("--since", type=str, default=None, help="Ghi đè ngày bắt đầu (dd/mm/yyyy)")
     parser.add_argument("--limit", type=int, default=30, help="Số văn bản mới tối đa mỗi lượt")
     parser.add_argument("--dry-run", action="store_true", help="Chạy thử không ghi DB/RAG và không gửi Zalo")
+    parser.add_argument("--skip-diff", action="store_true", help="Bỏ qua đối chiếu Gold Diff với dự thảo AI cục bộ")
     args = parser.parse_args()
 
     res = sync_vb_di(
@@ -684,6 +713,7 @@ def main():
         since_override=args.since,
         limit=args.limit,
         dry_run=args.dry_run,
+        enable_diff=not args.skip_diff,
     )
     print(json.dumps(res, ensure_ascii=False, indent=2))
     return 0

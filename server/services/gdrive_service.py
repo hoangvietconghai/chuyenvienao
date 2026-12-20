@@ -2,15 +2,18 @@
 """
 server/services/gdrive_service.py
 =================================
-Dịch vụ tải tệp lên Google Drive và tạo liên kết chia sẻ cho cán bộ qua Zalo.
-Hỗ trợ:
-1. Google Apps Script Web App (không cần tài khoản GCP, tải trực tiếp bằng HTTP POST)
-2. Google Service Account / OAuth (qua google-api-python-client nếu có cấu hình)
-3. Fallback an toàn về thư mục Google Drive dùng chung của cơ quan.
+Dịch vụ tải tệp lên Google Drive và tạo liên kết chia sẻ cho cán bộ qua Zalo / VPS.
+Thứ tự ưu tiên chuẩn Production:
+1. rclone (OAuth chính chủ Google Drive API — không giới hạn dung lượng, không timeout, tự gia hạn token)
+2. Google Service Account (nếu có credentials.json cho Shared Drive)
+3. Google Apps Script Web App (tương thích ngược cho tệp nhỏ nếu còn cấu hình GDRIVE_WEB_APP_URL)
+4. Fallback an toàn về tệp lưu trên VPS + liên kết tải trực tiếp.
 """
 
 import base64
 import os
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any, Dict, Optional
 from urllib.parse import quote
@@ -20,6 +23,7 @@ from server.config import (
     BASE_DIR,
     GDRIVE_FOLDER_ID,
     GDRIVE_FOLDER_URL,
+    GDRIVE_RCLONE_REMOTE,
     GDRIVE_SERVICE_ACCOUNT_FILE,
     GDRIVE_WEB_APP_URL,
     SERVER_DOMAIN,
@@ -27,6 +31,87 @@ from server.config import (
 from server.logger import get_logger
 
 logger = get_logger("gdrive_service")
+
+
+def is_rclone_configured(remote_name: Optional[str] = None) -> bool:
+    """Kiểm tra `rclone` đã cài đặt và có remote Google Drive đã xác thực hay chưa."""
+    remote = (remote_name or GDRIVE_RCLONE_REMOTE or "gdrive").strip().rstrip(":")
+    if not remote or not shutil.which("rclone"):
+        return False
+    try:
+        proc = subprocess.run(
+            ["rclone", "listremotes"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        if proc.returncode != 0:
+            return False
+        remotes = {ln.strip().rstrip(":") for ln in proc.stdout.splitlines() if ln.strip()}
+        return remote in remotes
+    except Exception:
+        return False
+
+
+def upload_via_rclone(
+    file_path: str,
+    filename: Optional[str] = None,
+    folder_id: Optional[str] = None,
+    remote_name: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Tải tệp trực tiếp lên Google Drive bằng `rclone` (Resumable Drive API v3).
+    Hỗ trợ tệp mọi dung lượng (từ vài KB đến hàng trăm MB), không phụ thuộc Apps Script.
+    """
+    remote = (remote_name or GDRIVE_RCLONE_REMOTE or "gdrive").strip().rstrip(":")
+    if not is_rclone_configured(remote):
+        return None
+
+    path_obj = Path(file_path)
+    if not path_obj.exists():
+        logger.error(f"Tệp không tồn tại để upload qua rclone: {file_path}")
+        return None
+
+    name = filename or path_obj.name
+    target_folder = (folder_id or GDRIVE_FOLDER_ID or "").strip()
+    dest = f"{remote}:{name}"
+
+    cmd = ["rclone", "copyto", str(path_obj), dest]
+    if target_folder:
+        cmd.extend(["--drive-root-folder-id", target_folder])
+
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0:
+            logger.warning(f"rclone copyto thất bại (rc={proc.returncode}): {proc.stderr.strip()[:300]}")
+            return None
+
+        # Lấy liên kết chia sẻ trực tiếp (nếu không lấy được thì trả link thư mục đích)
+        file_url = (
+            f"https://drive.google.com/drive/folders/{target_folder}?usp=sharing"
+            if target_folder
+            else GDRIVE_FOLDER_URL
+        )
+        try:
+            link_cmd = ["rclone", "link", dest]
+            if target_folder:
+                link_cmd.extend(["--drive-root-folder-id", target_folder])
+            link_proc = subprocess.run(link_cmd, capture_output=True, text=True, timeout=15)
+            if link_proc.returncode == 0 and link_proc.stdout.strip().startswith("http"):
+                file_url = link_proc.stdout.strip().splitlines()[0]
+        except Exception as link_ex:
+            logger.debug(f"Không lấy được rclone link cho '{name}': {link_ex}")
+
+        return {
+            "success": True,
+            "file_url": file_url,
+            "download_url": file_url,
+            "folder_id": target_folder,
+            "method": "rclone",
+        }
+    except Exception as ex:
+        logger.error(f"Lỗi khi upload qua rclone: {ex}")
+        return None
 
 
 def upload_via_apps_script(
@@ -168,19 +253,19 @@ def upload_to_gdrive(
 ) -> Dict[str, Any]:
     """
     Hàm tổng hợp để tải tệp lên Google Drive đám mây (Cloud Network Upload).
-    Tự động thử các phương thức tải trực tuyến qua Internet:
-    1. Google Apps Script Web App (nếu có GDRIVE_WEB_APP_URL)
-    2. Google Service Account (nếu có credentials.json)
-    3. Fallback: liên kết thư mục chung Google Drive của cơ quan.
-    (Không dùng ổ đĩa ánh xạ theo yêu cầu của Cán bộ).
+    Thứ tự ưu tiên:
+    1. rclone (kênh chính chuẩn Production, tự gia hạn OAuth, chịu tải mọi dung lượng)
+    2. Google Cloud Service Account (nếu có credentials.json)
+    3. Google Apps Script Web App (tương thích ngược nếu còn cấu hình GDRIVE_WEB_APP_URL)
+    4. Fallback an toàn: tệp lưu trên VPS kèm đường dẫn tải trực tiếp và link thư mục Drive.
     """
     path_obj = Path(file_path)
     name = filename or path_obj.name
 
-    # 1. Thử qua Google Apps Script Web App (Tải trực tiếp qua Internet)
-    res = upload_via_apps_script(file_path, name, folder_id=folder_id)
+    # 1. Ưu tiên rclone (nhanh, ổn định, không giới hạn Base64/timeout)
+    res = upload_via_rclone(file_path, name, folder_id=folder_id)
     if res:
-        logger.info(f"Đã upload trực tiếp '{name}' lên Google Drive Cloud (Apps Script): {res['file_url']}")
+        logger.info(f"Đã upload trực tiếp '{name}' lên Google Drive Cloud (rclone): {res['file_url']}")
         return res
 
     # 2. Thử qua Google Cloud Service Account
@@ -189,7 +274,13 @@ def upload_to_gdrive(
         logger.info(f"Đã upload trực tiếp '{name}' lên Google Drive Cloud (Service Account): {res['file_url']}")
         return res
 
-    # 3. Fallback: liên kết thư mục Google Drive của cơ quan
+    # 3. Tương thích ngược qua Google Apps Script Web App (nếu còn cấu hình)
+    res = upload_via_apps_script(file_path, name, folder_id=folder_id)
+    if res:
+        logger.info(f"Đã upload trực tiếp '{name}' lên Google Drive Cloud (Apps Script): {res['file_url']}")
+        return res
+
+    # 4. Fallback: liên kết thư mục Google Drive & link tải trực tiếp từ VPS
     effective_folder_id = folder_id or GDRIVE_FOLDER_ID
     folder_url = f"https://drive.google.com/drive/folders/{effective_folder_id}?usp=sharing"
     server_link = None
@@ -202,9 +293,9 @@ def upload_to_gdrive(
 
     return {
         "success": False,
-        "file_url": folder_url,
+        "file_url": server_link or folder_url,
         "folder_url": folder_url,
         "server_link": server_link,
-        "method": "folder_link",
-        "message": "Đã lưu tệp. Vui lòng mở thư mục Google Drive cơ quan để kiểm tra.",
+        "method": "vps_local_link" if server_link else "folder_link",
+        "message": "Đã lưu tệp an toàn trên máy chủ VPS (chưa kích hoạt rclone Google Drive).",
     }

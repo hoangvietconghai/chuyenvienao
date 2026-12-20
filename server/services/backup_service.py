@@ -35,6 +35,17 @@ from server.services import gdrive_service
 logger = get_logger("backup_service")
 DB_FILE = DATA_DIR / "chuyen_vien_ao.db"
 
+# Các bảng kho RAG tĩnh (dung lượng lớn ~65-70MB, đã có bản gốc ở máy cục bộ và Drive)
+# Sẽ được loại bỏ trong gói Operational Offsite Snapshot để tải lên Google Drive < 2 giây, không bị timeout.
+RAG_STATIC_TABLES = (
+    "van_ban_fts",
+    "van_ban_fts_nodiacritic",
+    "van_ban_vectors",
+    "van_ban_chunks",
+    "van_ban_lien_ket",
+    "so_van_ban",
+)
+
 
 def compute_sha256(file_path: Path) -> str:
     """Tính mã băm SHA256 để xác thực tính toàn vẹn của tệp sao lưu."""
@@ -85,36 +96,78 @@ def compress_database_snapshot(db_path: Path) -> Path:
     return gz_path
 
 
-def clean_old_backups(backup_dir: Path, retention_days: int = 30) -> int:
+def create_operational_snapshot(source_full_db: Path, dest_ops_db: Path) -> Path:
+    """
+    Tạo bản chụp dữ liệu vận hành & trí nhớ sống (Phân vùng A) bằng cách loại bỏ
+    các bảng RAG tĩnh dung lượng lớn và VACUUM thu gọn kích thước (< 1 MB).
+    """
+    dest_ops_db.parent.mkdir(parents=True, exist_ok=True)
+    if dest_ops_db.exists():
+        dest_ops_db.unlink()
+
+    shutil.copy2(source_full_db, dest_ops_db)
+
+    conn = sqlite3.connect(str(dest_ops_db), timeout=30.0)
+    try:
+        conn.execute("PRAGMA foreign_keys = OFF;")
+        cur = conn.cursor()
+        # Xoá trigger gắn với bảng RAG nếu có
+        triggers = [
+            r[0]
+            for r in cur.execute(
+                "SELECT name FROM sqlite_master WHERE type='trigger' "
+                "AND (tbl_name IN ('so_van_ban','van_ban_chunks','van_ban_vectors','van_ban_lien_ket') "
+                "OR name LIKE 'van_ban_%');"
+            ).fetchall()
+        ]
+        for trg in triggers:
+            cur.execute(f'DROP TRIGGER IF EXISTS "{trg}";')
+
+        for tbl in RAG_STATIC_TABLES:
+            cur.execute(f'DROP TABLE IF EXISTS "{tbl}";')
+        conn.commit()
+        conn.execute("VACUUM;")
+    finally:
+        conn.close()
+
+    logger.info(
+        f"Đã tạo Operational Snapshot gọn nhẹ (Phân vùng A): {dest_ops_db.name} "
+        f"({round(dest_ops_db.stat().st_size / 1024, 1)} KB)"
+    )
+    return dest_ops_db
+
+
+def clean_old_backups(backup_dir: Path, retention_days: int = 14) -> int:
     """
     Chính sách duy trì (Retention Policy):
-    Xoá các bản sao lưu cũ hơn `retention_days` ngày hoặc giữ lại tối đa `retention_days` bản mới nhất.
+    Xoá các bản sao lưu cũ hơn `retention_days` ngày hoặc giữ lại tối đa `retention_days` bản mới nhất
+    cho cả gói Full cục bộ và gói Operational Offsite.
     """
     if not backup_dir.exists():
         return 0
-
-    backup_files = sorted(
-        backup_dir.glob("chuyen_vien_ao_backup_*.db.gz"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
 
     deleted_count = 0
     now = time.time()
     max_age_seconds = retention_days * 86400
 
-    for idx, p in enumerate(backup_files):
-        # Giữ lại tối thiểu 7 bản mới nhất dù thời gian có thế nào
-        if idx < 7:
-            continue
-        file_age = now - p.stat().st_mtime
-        if idx >= retention_days or file_age > max_age_seconds:
-            try:
-                p.unlink()
-                deleted_count += 1
-                logger.info(f"Đã xoá bản sao lưu cũ theo chính sách duy trì: {p.name}")
-            except Exception as del_err:
-                logger.warning(f"Không thể xoá bản sao lưu {p.name}: {del_err}")
+    for pattern in ("chuyen_vien_ao_backup_*.db.gz", "chuyen_vien_ao_ops_*.db.gz"):
+        backup_files = sorted(
+            backup_dir.glob(pattern),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+        for idx, p in enumerate(backup_files):
+            # Giữ lại tối thiểu 7 bản mới nhất mỗi loại
+            if idx < 7:
+                continue
+            file_age = now - p.stat().st_mtime
+            if idx >= retention_days or file_age > max_age_seconds:
+                try:
+                    p.unlink()
+                    deleted_count += 1
+                    logger.info(f"Đã xoá bản sao lưu cũ theo chính sách duy trì: {p.name}")
+                except Exception as del_err:
+                    logger.warning(f"Không thể xoá bản sao lưu {p.name}: {del_err}")
 
     return deleted_count
 
@@ -122,16 +175,15 @@ def clean_old_backups(backup_dir: Path, retention_days: int = 30) -> int:
 def perform_full_backup(
     upload_gdrive: bool = True,
     folder_id: Optional[str] = None,
-    retention_days: int = 30,
+    retention_days: int = 14,
+    offsite_mode: str = "operational",
 ) -> Dict[str, Any]:
     """
-    Thực thi toàn bộ quy trình sao lưu CSDL:
-    1. Tạo thư mục sao lưu cục bộ (backups/db_nightly/).
-    2. Snapshot an toàn từ SQLite WAL.
-    3. Nén Gzip (.db.gz).
-    4. Kiểm tra mã SHA256.
-    5. Tải lên Google Drive Offsite.
-    6. Dọn dẹp bản sao lưu cũ.
+    Thực thi quy trình sao lưu CSDL 2 tầng:
+    - Tầng 1 (Cục bộ VPS): Full Snapshot SQLite WAL (.db.gz ~43 MB) phục hồi tức thì.
+    - Tầng 2 (Offsite Google Drive): Operational Snapshot siêu nhẹ (< 0,5 MB, chứa toàn bộ
+      dữ liệu vận hành, danh bạ, nhiệm vụ, trí nhớ & chiến dịch — không kèm 4 bảng RAG tĩnh)
+      để đẩy lên Apps Script / Google Drive dưới 2 giây, không bao giờ Read timed out.
     """
     start_time = time.time()
     timestamp_str = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -140,30 +192,42 @@ def perform_full_backup(
     temp_db_name = f"chuyen_vien_ao_backup_{timestamp_str}.db"
     temp_db_path = BACKUP_DIR / temp_db_name
 
-    # 1. Tạo snapshot SQLite WAL
+    # 1. Tạo Full snapshot SQLite WAL (cục bộ)
     create_database_snapshot(temp_db_path)
 
-    # 2. Nén Gzip
+    # 2. Tạo Operational snapshot gọn nhẹ từ bản Full trước khi nén/xoá file .db thô
+    ops_gz_path: Optional[Path] = None
+    ops_size_bytes = 0
+    ops_sha256 = ""
+    if offsite_mode == "operational":
+        temp_ops_path = BACKUP_DIR / f"chuyen_vien_ao_ops_{timestamp_str}.db"
+        create_operational_snapshot(temp_db_path, temp_ops_path)
+        ops_gz_path = compress_database_snapshot(temp_ops_path)
+        ops_size_bytes = ops_gz_path.stat().st_size
+        ops_sha256 = compute_sha256(ops_gz_path)
+
+    # 3. Nén Gzip bản Full cục bộ
     gz_path = compress_database_snapshot(temp_db_path)
     file_size_bytes = gz_path.stat().st_size
     file_size_mb = round(file_size_bytes / (1024 * 1024), 2)
     sha256_hash = compute_sha256(gz_path)
 
-    # 3. Tải lên Google Drive
+    # 4. Tải lên Google Drive (ưu tiên gói Operational siêu nhẹ chống timeout)
     gdrive_res = None
     target_folder = folder_id or GDRIVE_BACKUP_FOLDER_ID
+    upload_target = ops_gz_path if (offsite_mode == "operational" and ops_gz_path is not None) else gz_path
     if upload_gdrive:
         try:
             gdrive_res = gdrive_service.upload_to_gdrive(
-                file_path=str(gz_path),
-                filename=gz_path.name,
+                file_path=str(upload_target),
+                filename=upload_target.name,
                 folder_id=target_folder,
             )
         except Exception as up_ex:
             logger.error(f"Lỗi khi tải bản sao lưu lên Google Drive: {up_ex}")
             gdrive_res = {"success": False, "error": str(up_ex)}
 
-    # 4. Dọn dẹp bản sao lưu cũ
+    # 5. Dọn dẹp bản sao lưu cũ
     cleaned_count = clean_old_backups(BACKUP_DIR, retention_days=retention_days)
     elapsed_seconds = round(time.time() - start_time, 2)
 
@@ -175,13 +239,20 @@ def perform_full_backup(
         "size_bytes": file_size_bytes,
         "size_mb": file_size_mb,
         "sha256": sha256_hash,
+        "offsite_mode": offsite_mode,
+        "ops_filename": ops_gz_path.name if ops_gz_path else None,
+        "ops_local_path": str(ops_gz_path) if ops_gz_path else None,
+        "ops_size_bytes": ops_size_bytes,
+        "ops_size_kb": round(ops_size_bytes / 1024, 2) if ops_size_bytes else 0.0,
+        "ops_sha256": ops_sha256,
         "gdrive": gdrive_res,
         "cleaned_count": cleaned_count,
         "elapsed_seconds": elapsed_seconds,
     }
 
     logger.info(
-        f"[BACKUP_SUCCESS] Tệp: {gz_path.name} | Dung lượng: {file_size_mb} MB | "
-        f"SHA256: {sha256_hash[:12]}... | Thời gian: {elapsed_seconds}s | Google Drive: {gdrive_res.get('success') if gdrive_res else 'Bỏ qua'}"
+        f"[BACKUP_SUCCESS] Full: {gz_path.name} ({file_size_mb} MB) | "
+        f"Ops: {result['ops_filename']} ({result['ops_size_kb']} KB) | "
+        f"Thời gian: {elapsed_seconds}s | Google Drive: {gdrive_res.get('success') if gdrive_res else 'Bỏ qua'}"
     )
     return result

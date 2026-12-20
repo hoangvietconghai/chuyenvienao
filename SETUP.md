@@ -126,16 +126,21 @@ E:\Viet Design\Chuyên viên ảo\
 │   ├── Mẫu văn bản thông dụng/           (18 file mẫu)
 │   └── Thông tin thông dụng/
 │
-├── scripts/                               ← Bộ công cụ tự động hoá văn thư & kiểm thử
+├── scripts/                               ← Bộ công cụ tự động hoá văn thư & vận hành
 │   ├── __init__.py                        ← Package init
 │   ├── export_docx.py                     ← Engine tạo file Word chuẩn HD 05
 │   ├── doc_reader.py                      ← Đọc văn bản Word, PDF, DOCX
+│   ├── mcp_conghai_server.py              ← Local MCP server cho Antigravity (11 công cụ)
 │   ├── build_indicator_registry.py        ← Build registry chỉ tiêu
-│   ├── build_plan_registry.py             ← Build registry sổ kế hoạch
-│   ├── generate_cong_van_lay_y_kien.py    ← Sinh CV lấy ý kiến & Phiếu xin ý kiến
+│   └── build_plan_registry.py             ← Build registry sổ kế hoạch
+│
+├── tests/                                 ← Bộ kiểm thử tự động toàn hệ thống (11 file)
+│   ├── test_system_wide_comprehensive.py  ← Kiểm thử diện rộng 12 nhóm (110 test)
+│   ├── test_phase1_memory.py              ← Kiểm thử Trí nhớ AI Pha 1–4 & Antigravity Bridge
 │   ├── test_doc_reader.py                 ← Kiểm thử bộ đọc văn bản
 │   ├── test_system_integration.py         ← Kiểm thử tích hợp hệ thống
-│   └── test_workflow.py                   ← Bộ kiểm thử tự động hóa (Integration Tests)
+│   ├── test_workflow.py                   ← Bộ kiểm thử tự động hoá (Integration Tests)
+│   └── test_hybrid_rag.py                 ← Kiểm thử Hybrid RAG
 │
 ├── van_ban_den/2026/                      ← Kho văn bản đến
 └── van_ban_du_thao/2026/                  ← Kho văn bản soạn thảo

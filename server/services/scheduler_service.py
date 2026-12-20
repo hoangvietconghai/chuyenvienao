@@ -16,7 +16,7 @@ import asyncio
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from server.config import ADMIN_ZALO_IDS, ENABLE_ZALO_REMINDERS
+from server.config import ADMIN_ZALO_IDS, ENABLE_ZALO_REMINDERS, HARNESS_APPROVAL_MODE
 from server.logger import get_logger
 from server.services import db_service
 from server.services import zalo_api
@@ -132,9 +132,22 @@ async def check_morning_reminders() -> int:
             for c in cadres:
                 chat_id = c.get("zalo_chat_id")
                 if chat_id and chat_id not in ADMIN_ZALO_IDS:
-                    zalo_api.send_message(chat_id, msg)
+                    if HARNESS_APPROVAL_MODE == "STRICT_ALL":
+                        db_service.enqueue_outbound_message({
+                            "idempotency_key": f"SCHED_{remind_key}_{c.get('can_bo_id', '')}",
+                            "co_quan_code": cq_code,
+                            "can_bo_id": c.get("can_bo_id", ""),
+                            "recipient_name": c.get("ho_ten", ""),
+                            "zalo_chat_id": chat_id,
+                            "msg_type": "REMINDER",
+                            "draft_text": msg,
+                            "status": "PENDING_APPROVAL",
+                            "expires_at": (now + timedelta(hours=12)).strftime("%Y-%m-%d %H:%M:%S"),
+                        })
+                    else:
+                        zalo_api.send_message(chat_id, msg)
 
-            logger.info(f"[Scheduler] Đã gửi nhắc việc buổi sáng cho {cq_name} ({len(tasks)} việc).")
+            logger.info(f"[Scheduler] Đã xử lý nhắc việc buổi sáng cho {cq_name} ({len(tasks)} việc, mode={HARNESS_APPROVAL_MODE}).")
             sent_count += 1
 
     return sent_count
@@ -218,31 +231,88 @@ async def check_friday_weekly_report(dot: int = 1) -> bool:
         return False
 
     if dot == 1:
+        if HARNESS_APPROVAL_MODE == "STRICT_ALL":
+            from server.services import harness_service
+            week_num = now.isocalendar()[1]
+            res = harness_service.create_campaign_and_draft_outbox(
+                ten_chien_dich=f"Báo cáo công tác tuần {week_num} năm {now.year}",
+                loai="BC_TUAN",
+                han_chot=f"14:30 ngày {now.strftime('%d/%m/%Y')}",
+                mo_ta_yeu_cau="Tổng hợp kết quả công tác trong tuần và nhiệm vụ trọng tâm tuần tới của 06 cơ quan.",
+                approval_mode="STRICT_ALL",
+                created_by="Scheduler VPĐU",
+            )
+            harness_service.notify_admin_zalo(
+                f"📋 **[ĐỢT THU BÁO CÁO TUẦN {week_num} — CHỜ DUYỆT TIN NHẮN]**\n"
+                f"Đã soạn sẵn **{res.get('outbox_count', 0)} bản nháp tin nhắn** cho 06 cơ quan "
+                f"(UBND, BXDĐ, UBKT, MTTQ, CAX, QSX) vào Hàng đợi Duyệt.\n"
+                f"👉 Đồng chí duyệt ngay trên **Antigravity** hoặc gõ **`/duyet_tin`** tại đây."
+            )
+            logger.info(f"[Scheduler] Đã tạo chiến dịch BC tuần {week_num} và xếp Outbox chờ duyệt (STRICT_ALL).")
+            return True
+
         msg = (
             "📢 **NHẮC NỘP BÁO CÁO TUẦN (ĐỢT 1 — 10:00 THỨ SÁU)**\n\n"
-            "Kính gửi các cơ quan chuyên môn và các Chi bộ trực thuộc:\n"
-            "- Đề nghị UBND xã, Ban Xây dựng Đảng, UBKT, MTTQ và các Chi bộ trực thuộc "
+            "Kính gửi 06 cơ quan chuyên môn và lực lượng vũ trang xã:\n"
+            "- Đề nghị UBND xã, Ban Xây dựng Đảng, UBKT, MTTQ, Công an xã và Ban CHQS xã "
             "hoàn thiện, gửi Báo cáo công tác tuần về Văn phòng Đảng uỷ **trước 14:30 chiều nay** "
             "để kịp tổng hợp lúc **15:00** báo cáo Thường trực Đảng uỷ.\n\n"
             "Trân trọng cảm ơn các đồng chí!"
         )
-        cadres = db_service.get_all_can_bo(only_active=True)
-        for c in cadres:
+        for c in db_service.get_agency_liaisons():
             cid = c.get("zalo_chat_id")
             if cid:
                 zalo_api.send_message(cid, msg)
-        logger.info("[Scheduler] Đã gửi nhắc Báo cáo tuần đợt 1 (10:00 Thứ Sáu).")
+        logger.info("[Scheduler] Đã gửi nhắc Báo cáo tuần đợt 1 cho 06 cơ quan (10:00 Thứ Sáu).")
         return True
 
     if dot == 2:
+        if HARNESS_APPROVAL_MODE == "STRICT_ALL":
+            from server.services import harness_service
+            active_camps = db_service.list_collection_campaigns(trang_thai="DANG_THU", limit=5)
+            queued = 0
+            for cp in active_camps:
+                if cp.get("loai") == "BC_TUAN":
+                    for t in db_service.list_collection_targets(cp["campaign_id"]):
+                        if t["trang_thai"] in ("DA_HOI", "CHO_DUYET_GUI", "CHUA_HOI"):
+                            cadre = db_service.get_can_bo_with_context(t["can_bo_id"]) or {"ho_ten": t.get("can_bo_ten", "")}
+                            draft = harness_service.draft_agency_request_message(
+                                campaign=cp,
+                                co_quan_code=t["co_quan_code"],
+                                cadre_ctx=cadre,
+                                magic_token=t.get("magic_token") or "",
+                                msg_type="REMINDER",
+                            )
+                            idem = harness_service._make_idempotency_key(cp["campaign_id"], t["co_quan_code"], "FRI_DOT2", today_str)
+                            created, _ = db_service.enqueue_outbound_message({
+                                "idempotency_key": idem,
+                                "campaign_id": cp["campaign_id"],
+                                "target_id": t["target_id"],
+                                "co_quan_code": t["co_quan_code"],
+                                "can_bo_id": t["can_bo_id"],
+                                "recipient_name": cadre.get("ho_ten", ""),
+                                "zalo_chat_id": cadre.get("zalo_chat_id") or "",
+                                "msg_type": "REMINDER",
+                                "draft_text": draft,
+                                "status": "PENDING_APPROVAL",
+                                "expires_at": (now + timedelta(hours=6)).strftime("%Y-%m-%d %H:%M:%S"),
+                            })
+                            if created:
+                                queued += 1
+                    break
+            if queued:
+                harness_service.notify_admin_zalo(
+                    f"⏰ **NHẮC BÁO CÁO TUẦN ĐỢT 2 (14:00):** Đã xếp **{queued} tin nhắc** cho các cơ quan chưa nộp vào Hàng đợi Duyệt (`/duyet_tin`)."
+                )
+            return True
+
         msg = (
             "⏰ **NHẮC NỘP BÁO CÁO TUẦN (ĐỢT 2 — 14:00 THỨ SÁU)**\n\n"
-            "Kính nhắc các cơ quan, đơn vị chưa gửi Báo cáo công tác tuần: "
+            "Kính nhắc các cơ quan chưa gửi Báo cáo công tác tuần: "
             "đề nghị gửi tệp báo cáo (.docx/.pdf) trước **15:00 chiều nay** để Văn phòng Đảng uỷ tổng hợp đúng hạn.\n"
             "Trân trọng!"
         )
-        cadres = db_service.get_all_can_bo(only_active=True)
-        for c in cadres:
+        for c in db_service.get_agency_liaisons():
             cid = c.get("zalo_chat_id")
             if cid:
                 zalo_api.send_message(cid, msg)
@@ -282,19 +352,35 @@ async def check_monthly_cds_report() -> bool:
             "Văn phòng Đảng uỷ trân trọng thông báo."
         )
         cadres = db_service.get_cadres_by_agency("VPDU") + db_service.get_cadres_by_agency("UBND")
+        seen_ids = set()
         for c in cadres:
             cid = c.get("zalo_chat_id")
-            if cid:
+            if not cid or cid in seen_ids:
+                continue
+            seen_ids.add(cid)
+            if HARNESS_APPROVAL_MODE == "STRICT_ALL" and cid not in ADMIN_ZALO_IDS:
+                db_service.enqueue_outbound_message({
+                    "idempotency_key": f"SCHED_{remind_key}_{c.get('can_bo_id', '')}",
+                    "co_quan_code": c.get("co_quan_code") or "UBND",
+                    "can_bo_id": c.get("can_bo_id", ""),
+                    "recipient_name": c.get("ho_ten", ""),
+                    "zalo_chat_id": cid,
+                    "msg_type": "REMINDER",
+                    "draft_text": msg,
+                    "status": "PENDING_APPROVAL",
+                    "expires_at": (now + timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S"),
+                })
+            else:
                 zalo_api.send_message(cid, msg)
 
-        logger.info("[Scheduler] Đã gửi thông báo nhắc số liệu CĐS ngày 23.")
+        logger.info(f"[Scheduler] Đã xử lý thông báo nhắc số liệu CĐS ngày 23 (mode={HARNESS_APPROVAL_MODE}).")
         return True
 
     return False
 
 
 async def check_nightly_backup() -> bool:
-    """Sao lưu CSDL tự động lúc 01h00 đêm và đẩy lên Google Drive."""
+    """Sao lưu CSDL tự động 2 tầng lúc 01h00 đêm (Full cục bộ + Operational siêu nhẹ lên Google Drive)."""
     now = datetime.now()
     today_str = now.strftime("%Y-%m-%d")
     remind_key = f"NIGHTLY_BACKUP_{today_str}"
@@ -306,12 +392,100 @@ async def check_nightly_backup() -> bool:
     logger.info(f"[Scheduler] Bắt đầu tác vụ Sao lưu CSDL Đêm ({today_str})...")
     try:
         from server.services.backup_service import perform_full_backup
-        res = await asyncio.to_thread(perform_full_backup, upload_gdrive=True, retention_days=30)
-        logger.info(f"[Scheduler] Sao lưu đêm hoàn tất thành công: {res['filename']} ({res['size_mb']} MB)")
+        res = await asyncio.to_thread(
+            perform_full_backup,
+            upload_gdrive=True,
+            retention_days=14,
+            offsite_mode="operational",
+        )
+        logger.info(
+            f"[Scheduler] Sao lưu đêm hoàn tất: Full={res['filename']} ({res['size_mb']} MB), "
+            f"Ops={res.get('ops_filename')} ({res.get('ops_size_kb')} KB)"
+        )
         return True
     except Exception as ex:
         logger.error(f"[Scheduler] Thất bại khi thực hiện sao lưu đêm: {ex}")
         return False
+
+
+async def check_nightly_memory_consolidation() -> Dict[str, Any]:
+    """Chạy tổng hợp Sleep-Time Compute lúc 01h30 đêm (sau backup 01h00), không ping Zalo ban đêm."""
+    now = datetime.now()
+    today_str = now.strftime("%Y-%m-%d")
+    remind_key = f"NIGHTLY_SLEEP_CONSOLIDATION_{today_str}"
+
+    if not db_service.acquire_remind_lock(remind_key, None, None, "SLEEP_CONSOLIDATION"):
+        logger.debug(f"[Scheduler] Tác vụ Sleep-Time Compute đêm {today_str} đã chạy trước đó.")
+        return {"ok": True, "skipped": True, "reason": "already_ran"}
+
+    logger.info(f"[Scheduler] Bắt đầu Sleep-Time Compute ({today_str})...")
+    try:
+        from server.services import memory_consolidator
+        res = await asyncio.to_thread(
+            memory_consolidator.run_sleep_consolidation,
+            days=30,
+            min_evidence=2,
+            run_decay=True,
+            decay_inactive_days=180,
+        )
+        logger.info(
+            f"[Scheduler] Sleep-Time Compute hoàn tất: "
+            f"tạo={res['proposals_created']}, cập nhật={res['proposals_updated']}, chờ duyệt={res['pending_total']}"
+        )
+        return res
+    except Exception as ex:
+        logger.error(f"[Scheduler] Lỗi khi chạy Sleep-Time Compute: {ex}")
+        return {"ok": False, "error": str(ex)}
+
+
+async def check_learning_proposals_digest() -> bool:
+    """Gửi tóm tắt đề xuất tự học chờ duyệt cho Admin lúc 08h15 sáng (chỉ khi có mục mới trong 24h hoặc sáng Thứ Bảy)."""
+    if not ENABLE_ZALO_REMINDERS or not ADMIN_ZALO_IDS:
+        return False
+
+    now = datetime.now()
+    today_str = now.strftime("%Y-%m-%d")
+    try:
+        from server.services import memory_consolidator
+        pending = await asyncio.to_thread(
+            memory_consolidator.list_proposals,
+            status="PENDING_REVIEW",
+            limit=8,
+        )
+    except Exception as ex:
+        logger.error(f"[Scheduler] Lỗi đọc đề xuất tự học: {ex}")
+        return False
+
+    if not pending:
+        return False
+
+    is_saturday = now.weekday() == 5
+    cutoff = now - timedelta(hours=24)
+    has_recent = False
+    for p in pending:
+        ts_raw = str(p.get("updated_at") or p.get("created_at") or "").strip()
+        try:
+            ts_dt = datetime.strptime(ts_raw[:19], "%Y-%m-%d %H:%M:%S")
+            if ts_dt >= cutoff:
+                has_recent = True
+                break
+        except Exception:
+            has_recent = True
+            break
+
+    if not (is_saturday or has_recent):
+        return False
+
+    remind_key = f"LEARNING_DIGEST_{today_str}"
+    if not db_service.acquire_remind_lock(remind_key, None, None, "LEARNING_DIGEST"):
+        return False
+
+    msg = memory_consolidator.format_proposals_zalo_message(pending)
+    for cid in ADMIN_ZALO_IDS:
+        if cid:
+            zalo_api.send_message(cid, msg)
+    logger.info(f"[Scheduler] Đã gửi Digest đề xuất tự học ({len(pending)} mục) cho Admin.")
+    return True
 
 
 async def catch_up_missed_jobs():
@@ -327,9 +501,17 @@ async def catch_up_missed_jobs():
         if now.hour >= 1:
             await check_nightly_backup()
 
+        # 0.5 Nếu bật máy sau 01h30 sáng, bù tổng hợp Sleep-Time Compute nếu chưa chạy
+        if (now.hour == 1 and now.minute >= 30) or now.hour >= 2:
+            await check_nightly_memory_consolidation()
+
         # 1. Nếu bật máy sau 07h30 sáng, bù nhắc việc sáng
         if now.hour >= 7:
             await check_morning_reminders()
+
+        # 1.5 Nếu bật máy sau 08h15 sáng, bù gửi Digest đề xuất tự học cho Admin
+        if (now.hour == 8 and now.minute >= 15) or now.hour >= 9:
+            await check_learning_proposals_digest()
 
         # 2. Nếu là Thứ Sáu: bù nhắc báo cáo tuần theo khung 10:00, 14:00, 15:00
         if now.weekday() == 4:
@@ -353,6 +535,59 @@ async def catch_up_missed_jobs():
         logger.warning(f"[Scheduler] Lỗi trong quá trình khởi động bù: {ex}")
 
 
+async def check_harness_promised_reminders() -> int:
+    """
+    Chạy định kỳ mỗi 15 phút:
+    1. Hết hạn các tin chờ duyệt đã quá `expires_at` để tránh gửi tin lỗi thời.
+    2. Quét các cơ quan đã hẹn giờ (`DA_HEN_GIO`) tới mốc `hen_nhac_lai_luc` -> tạo nháp nhắc lại vào Outbox.
+    """
+    now = datetime.now()
+    now_iso = now.strftime("%Y-%m-%d %H:%M:%S")
+    now_hm = now.strftime("%Y-%m-%d %H:%M")
+
+    expired = db_service.expire_stale_outbound_messages(now_iso)
+    if expired:
+        logger.info(f"[Scheduler] Đã chuyển EXPIRED cho {expired} tin nhắn Outbox quá hạn.")
+
+    from server.services import harness_service
+
+    queued = 0
+    for cp in db_service.list_collection_campaigns(trang_thai="DANG_THU", limit=10):
+        for t in db_service.list_collection_targets(cp["campaign_id"]):
+            promised = (t.get("hen_nhac_lai_luc") or "").strip()
+            if t["trang_thai"] == "DA_HEN_GIO" and promised and promised <= now_hm:
+                cadre = db_service.get_can_bo_with_context(t["can_bo_id"]) or {"ho_ten": t.get("can_bo_ten", "")}
+                draft = harness_service.draft_agency_request_message(
+                    campaign=cp,
+                    co_quan_code=t["co_quan_code"],
+                    cadre_ctx=cadre,
+                    magic_token=t.get("magic_token") or "",
+                    msg_type="REMINDER",
+                )
+                idem = harness_service._make_idempotency_key(cp["campaign_id"], t["co_quan_code"], "PROMISED_DUE", promised)
+                created, qrow = db_service.enqueue_outbound_message({
+                    "idempotency_key": idem,
+                    "campaign_id": cp["campaign_id"],
+                    "target_id": t["target_id"],
+                    "co_quan_code": t["co_quan_code"],
+                    "can_bo_id": t["can_bo_id"],
+                    "recipient_name": cadre.get("ho_ten", ""),
+                    "zalo_chat_id": cadre.get("zalo_chat_id") or "",
+                    "msg_type": "REMINDER",
+                    "draft_text": draft,
+                    "status": "PENDING_APPROVAL",
+                    "expires_at": (now + timedelta(hours=12)).strftime("%Y-%m-%d %H:%M:%S"),
+                })
+                if created:
+                    queued += 1
+                    harness_service.notify_admin_zalo(
+                        f"⏰ **[ĐẾN GIỜ HẸN CỦA {t['co_quan_code']}]**\n"
+                        f"Đầu mối **{cadre.get('ho_ten')}** hẹn gửi lúc {promised} (chiến dịch: {cp['ten_chien_dich']}).\n"
+                        f"👉 Đã xếp tin nhắc **#{qrow['msg_id']}** vào Hàng đợi Duyệt (`/duyet_tin`)."
+                    )
+    return queued
+
+
 async def _scheduler_loop():
     """Vòng lặp chạy nền định kỳ mỗi 60 giây kiểm tra các mốc thời gian."""
     global _SCHEDULER_RUNNING
@@ -371,9 +606,17 @@ async def _scheduler_loop():
             if current_hm == "01:00":
                 await check_nightly_backup()
 
+            # 01h30 đêm: Tổng hợp Sleep-Time Compute & dọn trí nhớ cũ (không ping ban đêm)
+            if current_hm == "01:30":
+                await check_nightly_memory_consolidation()
+
             # 07h30 sáng: Tổng hợp nhiệm vụ quá hạn & đến hạn trong ngày
             if current_hm == "07:30":
                 await check_morning_reminders()
+
+            # 08h15 sáng: Gửi Digest đề xuất tự học chờ duyệt cho Admin (khi có mục mới hoặc Thứ Bảy)
+            if current_hm == "08:15":
+                await check_learning_proposals_digest()
 
             # 08h00 ngày 23: Nhắc số liệu CĐS NQ57
             if current_hm == "08:00":
@@ -390,6 +633,10 @@ async def _scheduler_loop():
             # 15h00 chiều Thứ Sáu: Mốc tổng hợp Báo cáo tuần gửi Zalo đ/c Việt
             if current_hm == "15:00":
                 await check_friday_weekly_report(dot=3)
+
+            # Mỗi 15 phút: kiểm tra hẹn giờ nhắc lại của Agent Harness & hết hạn Outbox
+            if now.minute in (0, 15, 30, 45):
+                await check_harness_promised_reminders()
 
             # 16h30 chiều: Tổng hợp nhiệm vụ quá hạn & tồn đọng cuối ngày
             if current_hm == "16:30":
