@@ -12,7 +12,7 @@
 
 ### Bộ 4 Tài liệu Cốt lõi của Dự án:
 1. [PROJECT_CONTEXT.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/PROJECT_CONTEXT.md): **Tài liệu Ngữ cảnh Dự án Toàn diện (Project Master Context Dossier)** — Tổng hợp 100% bối cảnh dự án để khôi phục toàn diện ngay khi mở phiên chat mới.
-2. [AGENTS.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/AGENTS.md): **Kim chỉ nam Nghiệp vụ Đảng & Thể thức** — Quy định bắt biến về chính quyền địa phương 02 cấp (không còn cấp huyện), chính tả Khối Đảng (`oà`, `uỷ`, `uý`), định dạng xuất Word HD 05-HD/VPTW, 15 Kỹ năng Đảng và nguyên tắc an toàn thông tin (Human-in-the-Loop, tuyệt đối không đụng mật khẩu, không đưa tài liệu MẬT lên AI).
+2. [AGENTS.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/AGENTS.md): **Kim chỉ nam Nghiệp vụ Đảng & Thể thức** — Quy định bất biến về chính quyền địa phương 02 cấp (không còn cấp huyện), chính tả Khối Đảng (`oà`, `uỷ`, `uý`), định dạng xuất Word HD 05-HD/VPTW, 18 Kỹ năng Đảng, 16 công cụ MCP (`conghai-vpdu`) và nguyên tắc an toàn thông tin (Human-in-the-Loop, tuyệt đối không đụng mật khẩu, không đưa tài liệu MẬT lên AI).
 3. [CODEBASE_MAP.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/CODEBASE_MAP.md) *(Tài liệu này)*: **Bản đồ Kỹ thuật & Luồng Dữ liệu** — Sơ đồ kiến trúc phân tầng, luồng thực thi (Mermaid), thiết kế CSDL SQLite WAL, bảng ánh xạ các file/hàm và các cạm bẫy kỹ thuật (Gotchas).
 4. [README.md](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/README.md): **Tổng quan Dự án & Vận hành** — 4 trụ cột năng lực, 3 kênh tương tác và hướng dẫn triển khai máy chủ VPS Ubuntu (45.119.82.227).
 
@@ -26,51 +26,62 @@ Hệ thống được thiết kế theo mô hình **Modular Layered Architecture
 ┌────────────────────────────────────────────────────────────────────────────────────────┐
 │                        TẦNG 1: GIAO DIỆN & KÊNH TƯƠNG TÁC (PRESENTATION)                │
 │   ┌────────────────────────┐  ┌───────────────────────────┐  ┌───────────────────────┐  │
-│   │ 1. Antigravity IDE     │  │ 2. Web Công Hải Số        │  │ 3. Zalo Bot Di Động   │  │
-│   │    (15 Đảng Skills)    │  │    (ChatCHS Single-Page)  │  │    (Long Polling 24/7)│  │
+│   │ 1. Antigravity IDE     │  │ 2. Web Công Hải Số &      │  │ 3. Zalo Bot Di Động   │  │
+│   │ (18 Skills + 16 MCP)   │  │    Magic Link /nop/{tok}  │  │    (Long Polling 24/7)│  │
 │   └───────────┬────────────┘  └─────────────┬─────────────┘  └───────────┬───────────┘  │
 └───────────────┼─────────────────────────────┼────────────────────────────┼──────────────┘
                 │                             ▼                            │
 ┌───────────────┼──────────────────────────────────────────────────────────┼──────────────┐
 │               │        TẦNG 2: ĐỊNH TUYẾN & ĐIỀU PHỐI (API ROUTING)      │              │
 │               │   server/app.py (FastAPI Lifespan, CORS, Static Mounting)│              │
-│               │   ├── routers/auth.py (Xác thực cán bộ & Zalo OTP bảo mật 2FA)  │              │
-│               │   ├── routers/chat.py (Endpoint Chat, Upload, Xuất Word) │              │
-│               │   ├── routers/knowledge.py (Quản trị RAG, Chunk, Commit) │              │
-│               │   ├── routers/admin.py (Model AI, Danh bạ, Tasks, CI/CD) │              │
-│               │   └── routers/zalo_webhook.py (Tiếp nhận sự kiện Zalo)   │              │
+│               │   ├── routers/auth.py (Xác thực cán bộ & Zalo OTP bảo mật 2FA)          │
+│               │   ├── routers/chat.py (Endpoint Chat, SSE Stream, Upload, Xuất Word)    │
+│               │   ├── routers/knowledge.py (Quản trị RAG, Multi-Vector, Đồ thị)         │
+│               │   ├── routers/memory.py (Trí nhớ ORG/CADRE, Episodes, Proposals, Skill) │
+│               │   ├── routers/harness.py (Agent Harness 06 cơ quan, Outbox HITL)        │
+│               │   ├── routers/intake.py (Cổng nộp 1 chạm Magic Link /nop/{magic_token}) │
+│               │   ├── routers/admin.py (Model AI, Danh bạ, Tasks, Bridge Token, CI/CD)  │
+│               │   └── routers/zalo_webhook.py (Zalo Bot, Voice Note, /duyet_tin, /duyet_hoc)
 └───────────────┼─────────────────────────────┬────────────────────────────┼──────────────┘
                 ▼                             ▼                            ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
 │                    TẦNG 3: ĐỘNG CƠ HỘI THOẠI & WORKFLOWS CHUYÊN TRÁCH                   │
-│   server/chat_engine.py (Bộ điều phối trung tâm: Intent Router, HITL State Machine)     │
+│   server/chat_engine.py (Bộ điều phối trung tâm: Intent Router, Tool-Calling, HITL)     │
 │   ├── workflows/wf1_synthesizer.py  --> Tổng hợp Báo cáo tuần (-BC/VPĐU)                │
 │   ├── workflows/wf2_conclusions.py  --> Thông báo Kết luận họp Thường trực (-TB/ĐU)     │
 │   ├── workflows/wf3_dispatch.py     --> Công văn Giao việc từ VB Tỉnh (-CV/ĐU)          │
-│   └── workflows/wf4_appraisal.py    --> Thẩm định 2 Tầng & Xuất hồ sơ BTV (-BC/VPĐU)    │
+│   └── workflows/wf4_appraisal.py    --> Thẩm định dự thảo & chuẩn hoá HD 05 (-BC/VPĐU)  │
 └─────────────────────────────────────────────┬───────────────────────────────────────────┘
                                               ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
 │                    TẦNG 4: CÁC DỊCH VỤ HẠT NHÂN (CORE SERVICES & ENGINES)               │
-│   ├── services/ai_connector.py      --> Dual-Engine Failover (Gemini <-> DeepSeek <-> Ollama)
-│   ├── services/rag_service.py       --> Hybrid RAG (Sliding Window + FTS5 BM25 + Vector + RRF)
-│   ├── services/embedding_service.py --> nomic-embed-text Vector Generator & Cosine Sim  │
-│   ├── services/db_service.py        --> SQLite WAL Unified Database Driver (07 Bảng)    │
-│   ├── services/knowledge_loader.py  --> Selective Knowledge Injection (Giỏ 2-4-2)       │
-│   ├── services/scheduler_service.py --> Quản trị hẹn giờ, nhắc việc 07:30, 16:30, T6    │
-│   ├── services/zalo_bot_service.py  --> Long Polling Runner, Command Parser             │
-│   ├── services/zalo_api.py          --> Zalo Message Formatter & 2000-char Splitter     │
-│   ├── services/gdrive_service.py    --> Google Apps Script Cloud Drive Uploader         │
+│   ├── server/ai_connector.py        --> Dual-Engine Failover (Gemini 3.5/2.5 <-> DeepSeek) + Smart Grounding
+│   ├── services/rag_service.py       --> Multi-Vector Parent Retrieval (FTS5 + 3.072-dim Vector + RRF)
+│   ├── services/embedding_service.py --> Gemini Embedding 3.072d (gemini-embedding-001) & NumPy Cache
+│   ├── services/db_service.py        --> SQLite WAL Unified Database Driver (25 Bảng)    │
+│   ├── services/memory_service.py    --> Trí nhớ lưỡng thời (ORG/CADRE) & Episodes RRF   │
+│   ├── services/memory_consolidator.py -> Sleep-Time Compute (01:30), Gold Diff & Proposals
+│   ├── services/skill_evolver.py     --> Tự tiến hoá 18 Skills Đảng (Regression Gate + .bak + Rollback)
+│   ├── services/harness_service.py   --> Điều phối 06 cơ quan (UBND, BXDD, UBKT, MTTQ, CAX, QSX) & STRICT_ALL
+│   ├── services/intake_analyzer.py   --> Phân tích 7 ý định thực tế, Circuit Breaker, Rubric & Voice Note
+│   ├── services/knowledge_loader.py  --> Tri thức xã Công Hải (gồm Quy hoạch chung 2050) │
+│   ├── services/scheduler_service.py --> Hẹn giờ 01:00 Backup 2 tầng, 01:30 Sleep, nhắc việc, 15p Harness
+│   ├── services/backup_service.py    --> Backup 2 tầng (Full cục bộ VPS + Operational ~118KB lên Drive)
+│   ├── services/gdrive_service.py    --> Upload Drive (rclone -> Service Account -> Apps Script -> VPS link)
+│   ├── services/zalo_bot_service.py  --> Long Polling Runner & Command Parser            │
+│   ├── services/zalo_api.py          --> sendMessage, sendFile (50MB), 2000-char Splitter│
 │   └── utils/text_processing.py      --> Chuẩn hoá chính tả Khối Đảng (oà, uỷ, uý)       │
 └─────────────────────────────────────────────┬───────────────────────────────────────────┘
                                               ▼
 ┌─────────────────────────────────────────────────────────────────────────────────────────┐
-│                    TẦNG 5: CÔNG CỤ XUẤT BẢN & LƯU TRỮ DỮ LIỆU                           │
+│                    TẦNG 5: CÔNG CỤ XUẤT BẢN, CẦU NỐI MCP & LƯU TRỮ DỮ LIỆU              │
+│   ├── scripts/mcp_conghai_server.py --> MCP Server 16 công cụ nối thẳng Antigravity <-> VPS
+│   ├── scripts/push_rag_to_vps.py    --> Đồng bộ 2 phân vùng (RAG Local->VPS & --pull-ops VPS->Local)
 │   ├── scripts/export_docx.py        --> Engine sinh Word (.docx) chuẩn Hướng dẫn 05     │
 │   ├── scripts/doc_reader.py         --> Bóc tách PDF/DOCX & Chốt chặn Độ mật (Gatekeeper)│
-│   ├── data/chuyen_vien_ao.db        --> SQLite WAL Database                             │
+│   ├── data/chuyen_vien_ao.db        --> SQLite WAL Database (Phân vùng A VPS / B RAG)   │
 │   ├── references/                   --> Tri thức địa phương & Kho .md sạch 25-30        │
-│   └── van_ban_du_thao/2026/         --> Kho lưu trữ dự thảo kết quả (.docx)             │
+│   └── Google Drive (Dự thảo & Sao lưu) -> 00. Đang xử lý gấp | 2026 | 2027 | 98. Sao lưu Hệ thống
 └─────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -188,16 +199,20 @@ sequenceDiagram
 Được quản trị tập trung tại [server/services/db_service.py](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/server/services/db_service.py).
 Mọi kết nối bắt buộc qua context manager `get_db_connection()` với chế độ **WAL (Write-Ahead Logging)** và timeout 30 giây để đảm bảo đọc/ghi đồng thời an toàn.
 
-| Tên bảng | Mục đích & Nghiệp vụ cốt lõi | Các trường mấu chốt |
-| :--- | :--- | :--- |
-| **`danh_ba_can_bo`** | Danh bạ cán bộ Đảng uỷ, HĐND, UBND, 08 thôn, 21 chi bộ | `id, ho_ten, so_dien_thoai, chuc_vu, co_quan, don_vi, zalo_id` |
-| **`so_nhiem_vu`** | Quản lý nhiệm vụ "5 Rõ", chống trùng khi trượt tháng | `id, task_fingerprint (MD5), co_quan_chu_tri, noi_dung, han_hoan_thanh, trang_thai` |
-| **`so_tieu_chi`** | 20 chỉ tiêu Đại hội Đảng bộ khoá I & 19 chỉ tiêu NQ57 CĐS | `id, ma_chi_tieu, ten_chi_tieu, chi_tieu_2026, chi_tieu_2030, thuc_te_hien_tai, trang_thai_den` |
-| **`so_van_ban`** | Sổ đăng ký văn bản đi/đến, vòng đời, căn cứ pháp lý | `id, so_hieu, trich_yeu, the_loai, co_quan_ban_hanh, ngay_ban_hanh, duong_dan_file` |
-| **`van_ban_chunks`** | Phục vụ Hybrid RAG (Vector BLOB + FTS5 Full-Text) | `id, van_ban_id, chunk_index, chunk_text, embedding (BLOB), token_count` |
-| **`van_ban_lien_ket`** | Đồ thị quan hệ căn cứ (1-Hop Citations) giữa các văn bản | `id, van_ban_nguon_id, van_ban_dich_id, loai_lien_ket (can_cu, thay_the, sua_doi)` |
-| **`lich_su_nhac_nho`** | Lịch sử đôn đốc nhiệm vụ, chống gửi trùng/spam qua Zalo | `id, task_id, can_bo_id, loai_nhac, thoi_gian_gui, trang_thai_gui` |
-| **`chat_logs`** | Nhật ký các lượt hội thoại trên Web và Zalo Bot | `id, session_id, user_phone, message_in, message_out, intent, model_used, created_at` |
+| Tên bảng | Phân vùng (Master) | Mục đích & Nghiệp vụ cốt lõi | Các trường mấu chốt |
+| :--- | :---: | :--- | :--- |
+| **`danh_ba_can_bo`** | A (VPS) | Danh bạ cán bộ xã & đầu mối 06 cơ quan (`UBND`, `BXDD`, `UBKT`, `MTTQ`, `CAX`, `QSX`) | `can_bo_id, ho_ten, chuc_vu, co_quan_code, so_dien_thoai, zalo_chat_id, vai_tro` |
+| **`can_bo_context`** | A (VPS) | Ngữ cảnh con người động (xưng hô, giọng điệu, vắng mặt/uỷ quyền, giờ DND) | `can_bo_id, liaison_role, xung_ho_uu_tien, trang_thai_hien_dien, nguoi_thay_the_id` |
+| **`collection_campaigns`** / **`collection_targets`** | A (VPS) | Chiến dịch thu thập thông tin 06 cơ quan, Magic Link 128-bit & theo dõi Rubric | `campaign_id, loai, han_chot, co_quan_code, magic_token, trang_thai, rubric_missing_json` |
+| **`outbound_message_queue`** | A (VPS) | Hàng đợi duyệt tin Zalo HITL (`STRICT_ALL`), chống gửi trùng bằng `idempotency_key` | `msg_id, idempotency_key, campaign_id, co_quan_code, draft_text, final_text, status` |
+| **`so_nhiem_vu`** | A (VPS) | Quản lý nhiệm vụ "5 Rõ", chống trùng khi trượt tháng, đồng bộ nhất quán `completed_at` | `task_id, task_fingerprint, co_quan_chu_tri_code, deadline_date, trang_thai, completed_at` |
+| **`lich_su_nhac_nho`** | A (VPS) | Khoá chống nhắc trùng & nhật ký tác vụ Scheduler (nhắc việc, backup, sleep-time) | `log_id, remind_key, loai_nhac, thoi_gian_nhac, ket_qua` |
+| **`nhat_ky_hoi_thoai`** / **`phien_hoi_thoai_state`** | A (VPS) | Lịch sử hội thoại đa kênh (Web/Zalo), đính kèm & tóm tắt trượt `rolling_summary` | `session_id, channel, can_bo_id, message_text, bot_reply, model_used, rolling_summary` |
+| **`agent_memory_facts`** / **`agent_episodes`** (+ `_fts`) | A (VPS) | Trí nhớ lưỡng thời `ORG`/`CADRE` & kinh nghiệm thực chiến Hybrid RRF | `fact_id, scope, subject, predicate, valid_from, status` / `episode_id, category, lesson_learned` |
+| **`agent_telemetry_events`** / **`agent_learning_proposals`** | A (VPS) | Cảm biến telemetry (`doc_linter`, Gold Diff) & hàng đợi duyệt tự học / vá `SKILL.md` | `event_id, event_type, is_trusted` / `proposal_id, target_layer, status, proposed_payload` |
+| **`so_van_ban`** / **`van_ban_lien_ket`** | B (Local) | Kho văn bản (2.243 VB), vòng đời hiệu lực & đồ thị 1-hop (`CAN_CU`, `BI_THAY_THE`) | `doc_id, file_hash, so_hieu_vb, trich_yeu, trang_thai_hieu_luc, bi_thay_the_boi_so_hieu` |
+| **`van_ban_chunks`** / **`van_ban_vectors`** (+ FTS5) | B (Local) | Multi-Vector Parent Retrieval: 1 VB = 1 chunk đọc + vector 3.072 chiều phủ 100% | `chunk_id, doc_id, chunk_text` / `vec_id, chunk_id, embedding (12.288B), embedding_dim` |
+| **`dhtn_sync_state`** / **`dhtn_vb_di_processed`** | Local | Trạng thái quét & đối soát ĐHTN chạy bằng trình duyệt cục bộ | `eoffice_id, so_ky_hieu, ngay_tao, status, rag_ingested, tasks_created` |
 
 ---
 
@@ -220,11 +235,11 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 6. **Tiết kiệm Token & Không In Lại Toàn Văn:** Khi đã xuất file Word (.docx), trong khung chat **tuyệt đối không in lại toàn văn nội dung**, chỉ tóm tắt 3 phần (Bảng phân công, Lưu ý số liệu, Link tải file).
 7. **SQLite Concurrency & WAL Locking:** Luôn sử dụng `get_db_connection()` context manager từ `db_service.py`. Không mở kết nối thô mà quên đóng, không thực hiện các giao dịch kéo dài gây nghẽn `database.db`.
 8. **Bảo vệ Endpoint CI/CD Webhook:** Endpoint `POST /api/admin/system/deploy-webhook` tại [server/routers/admin.py](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/server/routers/admin.py) là đường dây nóng giúp đồng chí cập nhật VPS chỉ trong 3–5 giây. Tuyệt đối không chỉnh sửa gây lỗi cú pháp hoặc chặn quyền endpoint này.
-9. **Lá chắn CSDL Sản xuất (Production Database Shield & Single Source of Truth):**
-   - **VPS là nguồn dữ liệu duy nhất:** Dữ liệu hoạt động thực tế 24/7 của toàn thể cán bộ (nhật ký chat, nhiệm vụ 5 Rõ, KPI, OTP, RAG) lưu trữ tại máy chủ VPS (`/opt/chuyenvienao/data/chuyen_vien_ao.db`).
-   - **Tuyệt đối KHÔNG đưa `data/*.db` vào Git:** Tệp CSDL bắt buộc nằm trong `.gitignore`. Máy tính cá nhân chỉ là môi trường phát triển code.
-   - **Cơ chế tự động sao lưu trong `update_vps.sh`:** Kịch bản CI/CD trên VPS luôn tự động sao lưu dự phòng CSDL vào thư mục `backups/` và khôi phục lá chắn bảo vệ CSDL, đảm bảo lệnh `git reset --hard` không bao giờ ghi đè hay xoá mất dữ liệu thực tế của VPS.
-   - **Đồng bộ hai chiều có kiểm soát:** Khi cần lấy dữ liệu thực tế từ VPS về máy cá nhân, sử dụng script [scripts/pull_db_from_vps.py](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/scripts/pull_db_from_vps.py) (tuyệt đối không đẩy đè toàn bộ CSDL local lên VPS). Khi cần đẩy riêng 4 bảng RAG mới bóc tách ở máy cá nhân lên VPS mà vẫn bảo toàn nguyên vẹn toàn bộ bảng nghiệp vụ VPS, sử dụng [scripts/push_rag_to_vps.py](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/scripts/push_rag_to_vps.py).
+9. **Lá chắn CSDL Sản xuất & Kiến trúc Nguồn chân lý 2 phân vùng (Split-Partition Single Source of Truth):**
+   - **Phân vùng A — Dữ liệu vận hành & Trí nhớ sống (VPS là Master):** `danh_ba_can_bo`, `can_bo_context`, `so_nhiem_vu`, `lich_su_nhac_nho`, `nhat_ky_hoi_thoai`, `phien_hoi_thoai_state`, `agent_memory_facts`, `agent_episodes`, `agent_learning_proposals`, `collection_*`, `outbound_message_queue`. Antigravity MCP gọi trực tiếp qua Bearer API (`VPS_MEMORY_API_URL`); khi cần kéo bản sao dự phòng về Local chạy `python scripts/push_rag_to_vps.py --pull-ops` (chụp nóng không dừng VPS, kiểm chứng SHA-256 bảo toàn 100% RAG & ĐHTN cục bộ).
+   - **Phân vùng B — Kho RAG & Văn bản tĩnh (Local là Master):** `so_van_ban`, `van_ban_chunks`, `van_ban_vectors`, `van_ban_lien_ket`. Khi bóc tách thêm văn bản mới ở Local, đẩy 1 chiều lên VPS qua `python scripts/push_rag_to_vps.py` (kiểm chứng SHA-256 bảo toàn 100% Phân vùng A).
+   - **Backup đêm 2 tầng (`01:00`, `backup_service.py`):** Lưu bản Full `.db.gz` (~41 MB, 14 ngày) cục bộ trên VPS và tách bản Operational `.db.gz` (~118 KB) đẩy lên Google Drive thư mục `98. Sao lưu Hệ thống` (chế độ riêng tư, qua `rclone` hoặc Apps Script bản mới, dưới 2 giây không timeout).
+   - **Tuyệt đối KHÔNG đưa `data/*.db` hay `.env` vào Git**; unit test MCP phải cô lập (`CONGHAI_MCP_FORCE_LOCAL=1` hoặc mock `_call_vps_memory_api`) để không bao giờ ghi nhầm lên VPS thật.
 10. **Quy chuẩn Bóc tách Kho Văn bản RAG & Lưu trữ Markdown (`.md`) ([`.agents/skills/boc-tach-van-ban-rag/SKILL.md`](file:///e:/Viet%20Design/Chuy%C3%AAn%20vi%C3%AAn%20%E1%BA%A3o/.agents/skills/boc-tach-van-ban-rag/SKILL.md)):**
    - **Ngưỡng chia Chunk cố định:** Văn bản $\le 20$ trang giữ **1 file = 1 chunk**; văn bản $> 20$ trang chia đúng **2 chunk** tại ranh giới tự nhiên (tuyệt đối không cắt ngang bảng biểu hoặc phụ lục).
    - **Đơn giản hoá Header/Footer:** Bỏ Quốc hiệu, Tiêu ngữ, tên đơn vị lặp lại, `Nơi nhận:` và khối `Chữ ký` (giữ nguyên Phụ lục/Quy chế/Báo cáo cá nhân nằm sau chữ ký); thay đầu văn bản bằng 1 dòng định danh: `[Thể loại] số [Số hiệu] ngày [dd/mm/yyyy] của [Cơ quan/Thẩm quyền] về "[Trích yếu]". Người ký: [Họ tên].`
@@ -237,8 +252,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 20/12/2026 22:18:33*
-> *Quy mô: **67** tệp Python | **32,513** dòng mã | **82** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 20/12/2026 22:40:21*
+> *Quy mô: **67** tệp Python | **32,517** dòng mã | **82** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -391,7 +406,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/doc_reader.py`](scripts/doc_reader.py) | 986 | 18 Funcs | scripts/doc_reader.py (v2) |
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,487 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
-| [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 346 | 5 Funcs | scripts/generate_project_context.py |
+| [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 350 | 5 Funcs | scripts/generate_project_context.py |
 | [`scripts/mcp_conghai_server.py`](scripts/mcp_conghai_server.py) | 883 | 6 Funcs | scripts/mcp_conghai_server.py |
 | [`scripts/pull_db_from_vps.py`](scripts/pull_db_from_vps.py) | 117 | 1 Funcs | scripts/pull_db_from_vps.py |
 | [`scripts/push_rag_to_vps.py`](scripts/push_rag_to_vps.py) | 1,067 | 13 Funcs | scripts/push_rag_to_vps.py |
