@@ -298,6 +298,90 @@ def detect_completed_task_candidates(so_ky_hieu: str, trich_yeu: str, full_text:
     return hits
 
 
+def extract_full_pdf_from_vb_di_modal(ab: ABClient, wait_sec: float = 10.0) -> Tuple[str, int]:
+    """
+    Đọc TOÀN VĂN PDF (không cắt 8.000 ký tự, phủ kín 100% số trang) từ modal
+    `Xem thông tin chi tiết` của phân hệ `Theo dõi văn bản đi`.
+    Lưu ý thực tế trên ĐHTN: modal VB đi không nhúng sẵn iframe PDF.js mà hiển thị
+    `<span class="hover-underline z-html">..._dadongdau.pdf</span>`; phải click thật
+    qua CDP vào thẻ đó để mở modal xem trước PDF.js thứ 2.
+    """
+    # 1. Nếu modal hiện tại chưa có iframe -> click thật vào tên tệp .pdf
+    _, check_out, _ = ab.eval("""(() => {
+        const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
+            .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
+        const top = wins[wins.length - 1];
+        if (!top) return JSON.stringify({hasIframe: false, pdfId: ''});
+        if (top.querySelector('iframe')) return JSON.stringify({hasIframe: true, pdfId: ''});
+        const spans = Array.from(top.querySelectorAll('span.hover-underline, span.z-html, a'))
+            .filter(el => el.offsetParent !== null && /\\.pdf$/i.test((el.textContent || '').trim()));
+        const target = spans.find(el => /dadongdau/i.test(el.textContent || '')) || spans[0];
+        return JSON.stringify({hasIframe: false, pdfId: target ? (target.id || '') : ''});
+    })()""")
+    info = ab.parse_out(check_out) or {}
+    if isinstance(info, dict) and not info.get("hasIframe") and info.get("pdfId"):
+        ab.cmd(f'click "#{info["pdfId"]}"')
+        time.sleep(2.5)
+
+    # 2. Chờ PDF.js nạp xong (numPages > 0)
+    num_pages = 0
+    deadline = time.time() + wait_sec
+    while time.time() < deadline:
+        _, np_out, _ = ab.eval("""(() => {
+            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
+                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
+            const top = wins[wins.length - 1];
+            const ifr = top ? top.querySelector('iframe') : null;
+            if (!ifr) return '0';
+            try {
+                const win = ifr.contentWindow;
+                const pdfDoc = win && win.PDFViewerApplication && win.PDFViewerApplication.pdfDocument;
+                return pdfDoc && pdfDoc.numPages > 0 ? String(pdfDoc.numPages) : '0';
+            } catch (e) {
+                return '-1';
+            }
+        })()""")
+        np_val = str(ab.parse_out(np_out) or "0").strip()
+        if np_val.isdigit() and int(np_val) > 0:
+            num_pages = int(np_val)
+            break
+        time.sleep(0.7)
+
+    if num_pages <= 0:
+        # Fallback về _extract_pdf_text_from_modal nếu có textLayer trực tiếp
+        fallback = _extract_pdf_text_from_modal(ab, wait_sec=3.0)
+        return (fallback.get("pdfText") or "").strip(), int(fallback.get("pdfPages") or 0)
+
+    # 3. Đọc từng batch 4 trang (không cắt 8.000 ký tự, phủ kín 100% độ dài văn bản)
+    all_parts: List[str] = []
+    batch_size = 4
+    for start_p in range(1, num_pages + 1, batch_size):
+        end_p = min(start_p + batch_size - 1, num_pages)
+        _, p_out, _ = ab.eval(f"""(async () => {{
+            const wins = Array.from(document.querySelectorAll('.z-window-highlighted, .z-window-modal'))
+                .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
+            const top = wins[wins.length - 1];
+            const ifr = top ? top.querySelector('iframe') : null;
+            const pdfDoc = ifr && ifr.contentWindow && ifr.contentWindow.PDFViewerApplication
+                && ifr.contentWindow.PDFViewerApplication.pdfDocument;
+            if (!pdfDoc) return '';
+            const parts = [];
+            for (let p = {start_p}; p <= {end_p}; p++) {{
+                const page = await pdfDoc.getPage(p);
+                const tc = await page.getTextContent();
+                const pageText = tc.items.map(it => it.str).join(' ').replace(/[ \\t]+/g, ' ').trim();
+                if (pageText) parts.push(pageText);
+            }}
+            return parts.join('\\n\\n');
+        }})()""")
+        chunk_txt = str(ab.parse_out(p_out) or "").strip()
+        if chunk_txt:
+            all_parts.append(chunk_txt)
+
+    full_text = "\n\n".join(all_parts).strip()
+    return full_text, num_pages
+
+
 def save_markdown_and_rag(
     eoffice_id: str,
     so_ky_hieu: str,
@@ -322,7 +406,7 @@ def save_markdown_and_rag(
     filename = f"A32.65-ĐU-{code}-{num_padded}-{year} {safe_ty}.md"
     target_path = MD_ROOT / folder_name / filename
 
-    doc_id = f"{so_ky_hieu}_{ngay_iso}_ĐU"
+    doc_id = db_service.make_canonical_doc_key(so_ky_hieu, ngay_iso, "DU")
     is_core = code in ("NQ", "CT", "CTr", "KH", "KL", "QC", "QĐi", "ĐA", "PA", "HD", "BC")
     vong_doi = "CORE_DIRECTIVE" if is_core else "TASK_ASSIGNMENT"
 
@@ -352,18 +436,21 @@ def save_markdown_and_rag(
     target_path.parent.mkdir(parents=True, exist_ok=True)
     target_path.write_text(md_content, encoding="utf-8")
 
-    # Lưu metadata vào `so_van_ban` và (nếu là văn bản cốt lõi) nạp chunk + vector vào RAG
+    # Lưu metadata vào `so_van_ban` và (nếu là văn bản cốt lõi có toàn văn) nạp chunk + vector vào RAG
+    doc_id = db_service.make_canonical_doc_key(so_ky_hieu, ngay_iso, "DU")
     rel_path = str(target_path.relative_to(BASE_DIR)).replace("\\", "/")
     file_hash = hashlib.sha256(md_content.encode("utf-8")).hexdigest()
     try:
-        db_service.upsert_document_metadata({
+        from server.services import rag_service
+
+        doc_id = db_service.add_or_update_document({
             "doc_id": doc_id,
             "file_hash": file_hash,
             "ma_ho_so_eoffice": str(eoffice_id),
             "so_hieu_vb": so_ky_hieu,
             "loai_luong": "VAN_BAN_DI",
             "the_loai_vb": code,
-            "cap_ban_hanh": "XA",
+            "cap_ban_hanh": "XA_CONG_HAI",
             "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
             "co_quan_ban_hanh_code": "DU",
             "ngay_ban_hanh": ngay_iso,
@@ -374,12 +461,42 @@ def save_markdown_and_rag(
             "file_path": rel_path,
         })
         if is_core and len(full_text.strip()) > 100:
-            from server.services import rag_service
-            if hasattr(rag_service, "ingest_single_markdown"):
-                rag_service.ingest_single_markdown(str(target_path))
+            ok_rag, msg_rag, _meta = rag_service.commit_reviewed_document({
+                "file_path": str(target_path),
+                "so_hieu_vb": so_ky_hieu,
+                "ngay_ban_hanh": ngay_iso,
+                "co_quan_ban_hanh_code": "DU",
+                "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
+                "the_loai_vb": code,
+                "nhom_vong_doi": vong_doi,
+                "trich_yeu": trich_yeu,
+                "nguoi_ky": nguoi_ky,
+                "full_text": full_text.strip(),
+            })
+            if not ok_rag:
+                logger.warning(f"Nạp RAG cho {so_ky_hieu} chưa thành công: {msg_rag}")
+                return doc_id, False
+            # Bảo toàn ma_ho_so_eoffice sau commit_reviewed_document
+            db_service.add_or_update_document({
+                "doc_id": doc_id,
+                "file_hash": file_hash,
+                "ma_ho_so_eoffice": str(eoffice_id),
+                "so_hieu_vb": so_ky_hieu,
+                "loai_luong": "VAN_BAN_DI",
+                "the_loai_vb": code,
+                "cap_ban_hanh": "XA_CONG_HAI",
+                "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
+                "co_quan_ban_hanh_code": "DU",
+                "ngay_ban_hanh": ngay_iso,
+                "trich_yeu": trich_yeu,
+                "nhom_vong_doi": vong_doi,
+                "nguoi_ky": nguoi_ky,
+                "file_path": rel_path,
+            })
+            return doc_id, True
         return doc_id, True
     except Exception as ex:
-        logger.warning(f"Lưu metadata/RAG cho {so_ky_hieu} gặp lỗi nhẹ: {ex}")
+        logger.warning(f"Lưu metadata/RAG cho {so_ky_hieu} gặp lỗi: {ex}")
         return doc_id, False
 
 
@@ -574,17 +691,24 @@ def sync_vb_di(
         so_kh = r["so_ky_hieu"]
         logger.info(f"[{idx}/{len(pending)}] Đang đọc VB đi: {so_kh} (ID={eid})...")
 
-        # Mở modal chi tiết theo ID hoặc Số ký hiệu trên bảng hiện tại
+        # Mở modal chi tiết theo ID hoặc Số ký hiệu trên bảng hiện tại (click thật qua CDP)
         _, click_out, _ = ab.eval(f"""(() => {{
             const tp = Array.from(document.querySelectorAll('.z-tabpanel')).find(t => window.getComputedStyle(t).display !== 'none' && t.offsetHeight > 0);
             const tr = Array.from(tp.querySelectorAll('tr.z-listitem, tr.z-row')).find(row => (row.textContent || '').includes('{eid}'));
             if (!tr) return 'NOT_ON_PAGE';
             const a = tr.querySelector('a.z-a');
-            if (a) {{ a.click(); return 'CLICKED'; }}
-            return 'NO_LINK';
+            if (!a) return 'NO_LINK';
+            if (a.id) return 'ID:' + a.id;
+            a.click();
+            return 'CLICKED';
         }})()""")
-        if "CLICKED" not in str(click_out):
-            summary["errors"].append(f"{so_kh}: không mở được dòng trên trang ({click_out})")
+        click_val = str(ab.parse_out(click_out) or "")
+        if click_val.startswith("ID:"):
+            aid = click_val[3:].strip()
+            ab.cmd(f'click "#{aid}"')
+            click_val = "CLICKED"
+        if "CLICKED" not in click_val:
+            summary["errors"].append(f"{so_kh}: không mở được dòng trên trang ({click_val})")
             continue
 
         if not wait_for_detail_modal(ab, timeout_sec=8.0):
@@ -592,8 +716,8 @@ def sync_vb_di(
             close_all_modals(ab)
             continue
 
-        pdf_info = _extract_pdf_text_from_modal(ab, wait_sec=6.0)
-        full_text = (pdf_info.get("pdfText") or "").strip()
+        full_text, num_pages = extract_full_pdf_from_vb_di_modal(ab, wait_sec=10.0)
+        logger.info(f"  -> Đã đọc PDF {so_kh}: {num_pages} trang | {len(full_text)} ký tự")
         close_all_modals(ab)
 
         # 1. Chốt chặn MẬT
@@ -610,6 +734,8 @@ def sync_vb_di(
         )
         if rag_ok:
             summary["rag_ingested"] += 1
+        elif not dry_run:
+            summary["errors"].append(f"{so_kh}: RAG_OR_METADATA_FAILED")
 
         # 3. Bóc tách Công văn giao việc -> ghi `so_nhiem_vu`
         extracted_tasks = extract_assigned_tasks_from_text(
