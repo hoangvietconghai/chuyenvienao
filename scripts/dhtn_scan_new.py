@@ -162,8 +162,8 @@ def wait_for_detail_modal(ab: ABClient, timeout_sec: float = 8.0) -> bool:
                 .filter(w => window.getComputedStyle(w).display !== 'none' && w.offsetHeight > 0);
             if (wins.length === 0) return '0';
             const top = wins[wins.length - 1];
-            const txt = (top.innerText || '').replace(/\\u00a0/g, ' ');
-            return (txt.includes('Thông tin chi tiết văn bản') || txt.includes('Thông tin chi tiết')) ? 'READY' : 'LOADING';
+            const txt = (top.innerText || '').replace(/\\u00a0/g, ' ').toLowerCase();
+            return (txt.includes('thông tin chi tiết văn bản') || txt.includes('thông tin chi tiết')) ? 'READY' : 'LOADING';
         })()""")
         if "READY" in str(out):
             return True
