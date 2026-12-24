@@ -90,14 +90,114 @@ def set_table_borders_grid(table):
     table._tbl.tblPr.append(tblBorders)
 
 
-def add_horizontal_line(paragraph, width_pt=192, weight_pt=0.75):
-    """Thêm đường kẻ liền ngang màu đen dưới tiêu ngữ Đảng (kéo dài toàn bộ dòng chữ ĐCSVN - 192pt, độ dày 3/4pt)."""
-    vml_xml = f'''<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml">
+_LINE_SHAPE_COUNTER = 100
+
+
+def add_horizontal_line(
+    paragraph,
+    width_pt=192,
+    weight_pt=0.75,
+    align: Optional[str] = None,
+    offset_y_pt: float = 17.5,
+    in_front_of_text: bool = True,
+):
+    """
+    Thêm đường kẻ liền ngang màu đen dưới tiêu ngữ Đảng (kéo dài toàn bộ dòng chữ ĐCSVN - 192pt, độ dày 3/4pt).
+    Mặc định đặt ở lớp trên cùng (In Front of Text) bằng chuẩn OOXML DrawingML (wp:anchor behindDoc="0" + wp:wrapNone)
+    kèm VML Fallback (position:absolute; z-index > 0) để hiển thị đồng nhất trên Microsoft Word và LibreOffice.
+    """
+    global _LINE_SHAPE_COUNTER
+    _LINE_SHAPE_COUNTER += 1
+    shape_id = _LINE_SHAPE_COUNTER
+
+    if not in_front_of_text:
+        vml_xml = f'''<w:r xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:v="urn:schemas-microsoft-com:vml">
         <w:pict>
             <v:line from="0,0" to="{width_pt}pt,0" strokecolor="#000000" strokeweight="{weight_pt}pt"/>
         </w:pict>
     </w:r>'''
-    paragraph._p.append(parse_xml(vml_xml))
+        paragraph._p.append(parse_xml(vml_xml))
+        return
+
+    if align is None:
+        if paragraph.alignment == WD_ALIGN_PARAGRAPH.CENTER:
+            h_align = "center"
+        elif paragraph.alignment == WD_ALIGN_PARAGRAPH.LEFT:
+            h_align = "left"
+        else:
+            h_align = "right"
+    else:
+        h_align = align.strip().lower()
+        if h_align not in ("left", "center", "right"):
+            h_align = "right"
+
+    # 1 pt = 12700 EMU
+    width_emu = int(round(width_pt * 12700))
+    weight_emu = int(round(weight_pt * 12700))
+    offset_y_emu = int(round(offset_y_pt * 12700))
+
+    line_xml = f'''<w:r
+        xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+        xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
+        xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"
+        xmlns:v="urn:schemas-microsoft-com:vml"
+        xmlns:o="urn:schemas-microsoft-com:office:office">
+        <mc:AlternateContent>
+            <mc:Choice Requires="wps">
+                <w:drawing>
+                    <wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="251659264" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">
+                        <wp:simplePos x="0" y="0"/>
+                        <wp:positionH relativeFrom="column">
+                            <wp:align>{h_align}</wp:align>
+                        </wp:positionH>
+                        <wp:positionV relativeFrom="paragraph">
+                            <wp:posOffset>{offset_y_emu}</wp:posOffset>
+                        </wp:positionV>
+                        <wp:extent cx="{width_emu}" cy="0"/>
+                        <wp:effectExtent l="0" t="0" r="0" b="0"/>
+                        <wp:wrapNone/>
+                        <wp:docPr id="{shape_id}" name="Horizontal Line {shape_id}"/>
+                        <wp:cNvGraphicFramePr>
+                            <a:graphicFrameLocks/>
+                        </wp:cNvGraphicFramePr>
+                        <a:graphic>
+                            <a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape">
+                                <wps:wsp>
+                                    <wps:cNvCnPr>
+                                        <a:cxnSpLocks noChangeShapeType="1"/>
+                                    </wps:cNvCnPr>
+                                    <wps:spPr>
+                                        <a:xfrm>
+                                            <a:off x="0" y="0"/>
+                                            <a:ext cx="{width_emu}" cy="0"/>
+                                        </a:xfrm>
+                                        <a:prstGeom prst="line">
+                                            <a:avLst/>
+                                        </a:prstGeom>
+                                        <a:noFill/>
+                                        <a:ln w="{weight_emu}">
+                                            <a:solidFill>
+                                                <a:srgbClr val="000000"/>
+                                            </a:solidFill>
+                                        </a:ln>
+                                    </wps:spPr>
+                                    <wps:bodyPr/>
+                                </wps:wsp>
+                            </a:graphicData>
+                        </a:graphic>
+                    </wp:anchor>
+                </w:drawing>
+            </mc:Choice>
+            <mc:Fallback>
+                <w:pict>
+                    <v:line id="_x0000_s{1025 + shape_id}" style="position:absolute;left:0;text-align:left;margin-top:{offset_y_pt}pt;z-index:251659264;mso-position-horizontal:{h_align};mso-position-horizontal-relative:column;mso-position-vertical:absolute;mso-position-vertical-relative:paragraph" from="0,0" to="{width_pt}pt,0" strokecolor="#000000" strokeweight="{weight_pt}pt"/>
+                </w:pict>
+            </mc:Fallback>
+        </mc:AlternateContent>
+    </w:r>'''
+    paragraph._p.append(parse_xml(line_xml))
 
 
 def parse_markdown_runs(paragraph, text, base_font_size=14, base_font_name="Times New Roman", default_bold=False, default_italic=False):
@@ -388,28 +488,22 @@ class PartyDocumentBuilder:
         p_tieungu.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
         p_tieungu.paragraph_format.line_spacing = 1.05
         p_tieungu.paragraph_format.space_before = Pt(0)
-        p_tieungu.paragraph_format.space_after = Pt(1)
+        p_tieungu.paragraph_format.space_after = Pt(10)
         r = p_tieungu.add_run("ĐẢNG CỘNG SẢN VIỆT NAM")
         r.font.name = "Times New Roman"
         r.font.size = Pt(14)
         r.font.bold = True
 
-        # Đường kẻ ngang
-        p_line = cell_right.add_paragraph()
-        p_line.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-        p_line.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
-        p_line.paragraph_format.line_spacing = 1.0
-        p_line.paragraph_format.space_before = Pt(0)
-        p_line.paragraph_format.space_after = Pt(4)
-        add_horizontal_line(p_line, width_pt=192, weight_pt=0.75)
+        # Đường kẻ ngang dưới chân tiêu ngữ (đặt lớp trên cùng - In Front of Text)
+        add_horizontal_line(p_tieungu, width_pt=192, weight_pt=0.75, align="right", offset_y_pt=17.5)
 
-        # Ngày tháng năm
+        # Ngày tháng năm (tách thoáng dưới đường kẻ tiêu ngữ tương đương 1 dòng trống)
         dia_danh_ngay = self.data.get("dia_danh_ngay", "Công Hải, ngày   tháng   năm 2026")
         p_ngay = cell_right.add_paragraph()
         p_ngay.alignment = WD_ALIGN_PARAGRAPH.RIGHT
         p_ngay.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
         p_ngay.paragraph_format.line_spacing = 1.05
-        p_ngay.paragraph_format.space_before = Pt(0)
+        p_ngay.paragraph_format.space_before = Pt(14)
         p_ngay.paragraph_format.space_after = Pt(0)
         r = p_ngay.add_run(dia_danh_ngay)
         r.font.name = "Times New Roman"
@@ -427,30 +521,60 @@ class PartyDocumentBuilder:
 
         if self.doc_type != "CV":
             ten_loai = self.data.get("ten_loai", self.TYPE_LABELS.get(self.doc_type, self.doc_type))
+            chu_the = self.data.get("chu_the")
+            if chu_the is None and self.doc_type == "KL":
+                chu_the = "CỦA BAN CHẤP HÀNH ĐẢNG BỘ XÃ"
             trich_yeu = self.data.get("trich_yeu", "")
-            
+            title_separator = self.data.get("title_separator")
+            if title_separator is None:
+                title_separator = (self.doc_type == "KL")
+
             p_ten = self.doc.add_paragraph()
             p_ten.alignment = WD_ALIGN_PARAGRAPH.CENTER
             p_ten.paragraph_format.space_before = Pt(6)
-            p_ten.paragraph_format.space_after = Pt(4)
+            p_ten.paragraph_format.space_after = Pt(0 if chu_the else 4)
             p_ten.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
-            p_ten.paragraph_format.line_spacing = 1.15
+            p_ten.paragraph_format.line_spacing = 1.0 if chu_the else 1.15
             r = p_ten.add_run(ten_loai.upper())
             r.font.name = "Times New Roman"
             r.font.size = Pt(15)
             r.font.bold = True
 
+            if chu_the:
+                p_ct = self.doc.add_paragraph()
+                p_ct.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_ct.paragraph_format.space_before = Pt(0)
+                p_ct.paragraph_format.space_after = Pt(0)
+                p_ct.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+                p_ct.paragraph_format.line_spacing = 1.0
+                r_ct = p_ct.add_run(str(chu_the).upper())
+                r_ct.font.name = "Times New Roman"
+                r_ct.font.size = Pt(14)
+                r_ct.font.bold = False
+
             if trich_yeu:
                 p_ty = self.doc.add_paragraph()
                 p_ty.alignment = WD_ALIGN_PARAGRAPH.CENTER
                 p_ty.paragraph_format.space_before = Pt(0)
-                p_ty.paragraph_format.space_after = Pt(10)
+                p_ty.paragraph_format.space_after = Pt(0 if title_separator else 10)
                 p_ty.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
-                p_ty.paragraph_format.line_spacing = 1.15
+                p_ty.paragraph_format.line_spacing = 1.0 if title_separator else 1.15
                 r = p_ty.add_run(trich_yeu)
                 r.font.name = "Times New Roman"
                 r.font.size = Pt(14)
                 r.font.bold = True
+
+            if title_separator:
+                p_sep = self.doc.add_paragraph()
+                p_sep.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                p_sep.paragraph_format.space_before = Pt(0)
+                p_sep.paragraph_format.space_after = Pt(6)
+                p_sep.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
+                p_sep.paragraph_format.line_spacing = 1.0
+                r_sep = p_sep.add_run("-----")
+                r_sep.font.name = "Times New Roman"
+                r_sep.font.size = Pt(14)
+                r_sep.font.bold = True
 
         # Khối Kính gửi: BẢNG 1 HÀNG 2 CỘT ẨN VIỀN (Chỉ áp dụng cho Công văn và Tờ trình)
         kinh_gui = self.data.get("kinh_gui", []) if self.doc_type in ("CV", "TTr", "GM") else []
@@ -1154,21 +1278,21 @@ def generate_phieu_xin_y_kien(out_file: Optional[str] = None) -> str:
     r.font.size = Pt(13)
     r.font.bold = True
 
-    add_horizontal_line(p_c1_1, width_pt=100, weight_pt=0.75)
+    add_horizontal_line(p_c1_1, width_pt=100, weight_pt=0.75, align="center", offset_y_pt=33)
 
     # Cột 2: Tiêu ngữ
     p_c2_1 = row_cells[1].paragraphs[0]
     p_c2_1.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p_c2_1.paragraph_format.space_before = Pt(0)
-    p_c2_1.paragraph_format.space_after = Pt(2)
+    p_c2_1.paragraph_format.space_after = Pt(6)
     p_c2_1.paragraph_format.line_spacing_rule = WD_LINE_SPACING.MULTIPLE
     p_c2_1.paragraph_format.line_spacing = 1.05
-    r = p_c2_1.add_run("ĐẢNG CỘNG SẢN VIỆT NAM\n")
+    r = p_c2_1.add_run("ĐẢNG CỘNG SẢN VIỆT NAM")
     r.font.name = "Times New Roman"
     r.font.size = Pt(14)
     r.font.bold = True
 
-    add_horizontal_line(p_c2_1, width_pt=192, weight_pt=0.75)
+    add_horizontal_line(p_c2_1, width_pt=192, weight_pt=0.75, align="center", offset_y_pt=17.5)
 
     p_date = row_cells[1].add_paragraph()
     p_date.alignment = WD_ALIGN_PARAGRAPH.CENTER
@@ -1210,7 +1334,7 @@ def generate_phieu_xin_y_kien(out_file: Optional[str] = None) -> str:
     r.font.bold = True
     r.font.italic = True
 
-    add_horizontal_line(p_sub, width_pt=140, weight_pt=0.75)
+    add_horizontal_line(p_sub, width_pt=140, weight_pt=0.75, align="center", offset_y_pt=35)
 
     # 5. Kính gửi
     p_kg = doc.add_paragraph()

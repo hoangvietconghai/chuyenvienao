@@ -415,6 +415,12 @@ class Test04ExportDocxAll11DocTypes(unittest.TestCase):
         hdr_xml = doc_obj.tables[0].cell(0, 1)._tc.xml
         self.assertIn('to="192pt,0"', hdr_xml)
         self.assertIn('strokeweight="0.75pt"', hdr_xml)
+        # Đường kẻ tiêu ngữ phải đặt ở lớp trên cùng (In Front of Text)
+        self.assertIn('behindDoc="0"', hdr_xml)
+        self.assertIn('<wp:wrapNone/>', hdr_xml)
+        self.assertIn('cx="2438400"', hdr_xml)
+        self.assertIn('w="9525"', hdr_xml)
+        self.assertIn('z-index:251659264', hdr_xml)
 
     def test_01_cv_has_3_tables_and_no_vv(self):
         d = self._export_and_load("CV", {"trich_yeu": "V/v kiểm thử công văn"})

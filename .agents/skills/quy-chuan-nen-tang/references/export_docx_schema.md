@@ -36,7 +36,9 @@
   "so_hieu": "Số        -CV/ĐU",
   "dia_danh_ngay": "Công Hải, ngày   tháng   năm 2026",
   "ten_loai": "Tuỳ chọn — ghi đè tên loại nếu cần (vd: QUY CHẾ, ĐỀ ÁN, GIẤY MỜI)",
+  "chu_the": "Tuỳ chọn — dòng chủ thể in hoa KHÔNG đậm đặt dưới tên loại (vd: 'CỦA BAN CHẤP HÀNH ĐẢNG BỘ XÃ', mặc định bật cho KL)",
   "trich_yeu": "Trích yếu nội dung (CV đặt dưới Số hiệu cỡ 12 nghiêng, không có 'V/v'; các loại khác đặt dưới Tên loại cỡ 14 đậm)",
+  "title_separator": true,
   "kinh_gui": ["CHỈ DÙNG CHO CV, TTr, GM — các loại khác để rỗng hoặc bỏ qua"],
   "can_cu": [
     "Căn cứ Điều lệ Đảng Cộng sản Việt Nam; (tuỳ chọn, chủ yếu dùng cho QD/NQ)"
