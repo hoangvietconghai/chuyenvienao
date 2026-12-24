@@ -252,8 +252,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 22/12/2026 23:09:22*
-> *Quy mô: **67** tệp Python | **32,643** dòng mã | **82** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 23/12/2026 14:13:44*
+> *Quy mô: **67** tệp Python | **32,767** dòng mã | **82** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -404,7 +404,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 571 | 1 Classes | scripts/dhtn_scan_new.py |
 | [`scripts/dhtn_sync_vb_di.py`](scripts/dhtn_sync_vb_di.py) | 849 | 14 Funcs | scripts/dhtn_sync_vb_di.py |
 | [`scripts/doc_reader.py`](scripts/doc_reader.py) | 986 | 18 Funcs | scripts/doc_reader.py (v2) |
-| [`scripts/export_docx.py`](scripts/export_docx.py) | 1,487 | 1 Classes | scripts/export_docx.py |
+| [`scripts/export_docx.py`](scripts/export_docx.py) | 1,611 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |
 | [`scripts/generate_project_context.py`](scripts/generate_project_context.py) | 350 | 5 Funcs | scripts/generate_project_context.py |
 | [`scripts/mcp_conghai_server.py`](scripts/mcp_conghai_server.py) | 883 | 6 Funcs | scripts/mcp_conghai_server.py |
