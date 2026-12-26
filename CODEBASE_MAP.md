@@ -252,8 +252,8 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 
 <!-- AUTO_GENERATED_SYMBOLS_START -->
 
-> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 23/12/2026 14:13:44*
-> *Quy mô: **67** tệp Python | **32,767** dòng mã | **82** API Endpoints*
+> *Tự động cập nhật bởi `scripts/generate_code_map.py` lúc: 26/12/2026 23:17:51*
+> *Quy mô: **68** tệp Python | **33,479** dòng mã | **82** API Endpoints*
 
 ### Danh mục API Endpoints (FastAPI Routes)
 
@@ -347,7 +347,7 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | Tệp tin | Dòng mã | Lớp / Endpoint | Chức năng & Hàm trọng yếu |
 | :--- | :---: | :---: | :--- |
 | [`server/__init__.py`](server/__init__.py) | 2 | 0 Funcs | Package server cho Hệ thống Chuyên viên ảo Văn phòng Đảng uỷ xã Công Hải. |
-| [`server/ai_connector.py`](server/ai_connector.py) | 1,193 | 1 Classes | server/ai_connector.py |
+| [`server/ai_connector.py`](server/ai_connector.py) | 1,201 | 1 Classes | server/ai_connector.py |
 | [`server/app.py`](server/app.py) | 127 | 3 Endpoints | server/app.py |
 | [`server/chat_engine.py`](server/chat_engine.py) | 2,552 | 47 Funcs | server/chat_engine.py |
 | [`server/config.py`](server/config.py) | 232 | 0 Funcs | server/config.py |
@@ -401,8 +401,9 @@ Khi bất kỳ AI hoặc lập trình viên nào chỉnh sửa mã nguồn, **B�
 | [`scripts/build_indicator_registry.py`](scripts/build_indicator_registry.py) | 325 | 1 Funcs | Tạo cơ sở dữ liệu các chỉ tiêu Nghị quyết Đại hội Đảng bộ xã Công Hải lần thứ I, nhiệm kỳ 2025 - 2030 |
 | [`scripts/build_plan_registry.py`](scripts/build_plan_registry.py) | 188 | 1 Funcs | Khởi tạo và biên soạn Sổ Kế hoạch - Chỉ đạo nghiệp vụ của Đảng uỷ xã Công Hải |
 | [`scripts/deploy_remote.py`](scripts/deploy_remote.py) | 184 | 3 Funcs | scripts/deploy_remote.py |
+| [`scripts/dhtn_create_draft.py`](scripts/dhtn_create_draft.py) | 836 | 14 Funcs | Trình dự thảo văn bản đi trọn gói lên Hệ thống ĐHTN (dhtn.dcs.vn) qua Chrome CDP 9229. |
 | [`scripts/dhtn_scan_new.py`](scripts/dhtn_scan_new.py) | 571 | 1 Classes | scripts/dhtn_scan_new.py |
-| [`scripts/dhtn_sync_vb_di.py`](scripts/dhtn_sync_vb_di.py) | 849 | 14 Funcs | scripts/dhtn_sync_vb_di.py |
+| [`scripts/dhtn_sync_vb_di.py`](scripts/dhtn_sync_vb_di.py) | 717 | 12 Funcs | scripts/dhtn_sync_vb_di.py |
 | [`scripts/doc_reader.py`](scripts/doc_reader.py) | 986 | 18 Funcs | scripts/doc_reader.py (v2) |
 | [`scripts/export_docx.py`](scripts/export_docx.py) | 1,611 | 1 Classes | scripts/export_docx.py |
 | [`scripts/generate_code_map.py`](scripts/generate_code_map.py) | 308 | 1 Classes | scripts/generate_code_map.py |

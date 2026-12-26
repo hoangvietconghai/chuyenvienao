@@ -60,10 +60,13 @@ MD_ROOT = BASE_DIR / "references" / "Văn bản Đảng uỷ Ban hành 25-30"
 
 TYPE_TO_FOLDER = {
     "BC": "Báo cáo",
+    "BS": "Công văn",
     "CT": "Chỉ thị",
     "CTr": "Chương trình",
     "CV": "Công văn",
     "ĐA": "Đề án",
+    "GGT": "Công văn",
+    "GM": "Công văn",
     "HD": "Hướng dẫn",
     "KH": "Kế hoạch",
     "KL": "Kết luận",
@@ -75,45 +78,6 @@ TYPE_TO_FOLDER = {
     "TB": "Thông báo",
     "TTr": "Tờ trình",
 }
-
-AGENCY_RULES = [
-    (
-        r"(?:uỷ|ủy)\s*ban\s*nhân\s*dân\s*xã|\bubnd\s*xã",
-        "Uỷ ban nhân dân xã Công Hải",
-        "UBND",
-        "Văn phòng Đảng uỷ (đ/c Mai Thị Thuỷ theo dõi)",
-    ),
-    (
-        r"ban\s*xây\s*dựng\s*đảng",
-        "Ban Xây dựng Đảng xã Công Hải",
-        "BXDD",
-        "Văn phòng Đảng uỷ (đ/c Katơr Vế theo dõi)",
-    ),
-    (
-        r"(?:uỷ|ủy)\s*ban\s*mặt\s*trận\s*tổ\s*quốc|mttq",
-        "Uỷ ban MTTQ Việt Nam xã Công Hải",
-        "MTTQ",
-        "Văn phòng Đảng uỷ (đ/c Katơr Vế theo dõi)",
-    ),
-    (
-        r"(?:uỷ|ủy)\s*ban\s*kiểm\s*tra|\bubkt",
-        "Cơ quan UBKT Đảng uỷ xã Công Hải",
-        "UBKT",
-        "Văn phòng Đảng uỷ (đ/c Katơr Vế theo dõi)",
-    ),
-    (
-        r"công\s*an\s*xã",
-        "Công an xã Công Hải",
-        "CAX",
-        "Văn phòng Đảng uỷ (đ/c Mai Thị Thuỷ theo dõi)",
-    ),
-    (
-        r"ban\s*chỉ\s*huy\s*quân\s*sự|đảng\s*bộ\s*quân\s*sự",
-        "Ban Chỉ huy Quân sự xã Công Hải",
-        "QSX",
-        "Văn phòng Đảng uỷ (đ/c Mai Thị Thuỷ theo dõi)",
-    ),
-]
 
 
 def _norm(s: str) -> str:
@@ -163,11 +127,12 @@ def compute_sync_date_range(since_override: Optional[str] = None) -> Tuple[datet
 
 def infer_doc_type_code(so_ky_hieu: str, the_loai: str) -> str:
     skh = (so_ky_hieu or "").upper()
-    for code in ["QĐi", "CTr", "TTr", "BC", "CT", "CV", "ĐA", "HD", "KH", "KL", "NQ", "PA", "QC", "QĐ", "TB"]:
+    for code in ["QĐi", "CTr", "TTr", "GGT", "GM", "BS", "BC", "CT", "CV", "ĐA", "HD", "KH", "KL", "NQ", "PA", "QC", "QĐ", "TB"]:
         if f"-{code.upper()}/" in skh or f"/{code.upper()}-" in skh:
             return code
     tl = _norm(the_loai)
     mapping = {
+        "giay moi": "GM", "ban sao": "BS", "giay gioi thieu": "GGT",
         "bao cao": "BC", "chi thi": "CT", "chuong trinh": "CTr", "cong van": "CV",
         "de an": "ĐA", "huong dan": "HD", "ke hoach": "KH", "ket luan": "KL",
         "nghi quyet": "NQ", "phuong an": "PA", "quy che": "QC", "quy dinh": "QĐi",
@@ -177,125 +142,6 @@ def infer_doc_type_code(so_ky_hieu: str, the_loai: str) -> str:
         if k in tl:
             return v
     return "CV"
-
-
-def extract_deadline_from_clause(clause: str, fallback_year: int) -> Optional[str]:
-    """Trích xuất hạn hoàn thành dạng YYYY-MM-DD từ câu giao việc (hỗ trợ cả 'trong tháng X/YYYY')."""
-    # 1. Dạng ngày cụ thể: trước ngày 30/11/2026 hoặc ngày 15/12/2026
-    m = re.search(
-        r"(?:trước\s+ngày|chậm\s+nhất\s+ngày|hoàn\s+thành\s+trước|báo\s+cáo\s+trước|trình[^.,;\n]{0,35}trước\s+ngày)\s*(\d{1,2})/(\d{1,2})(?:/(\d{4}))?",
-        clause,
-        flags=re.IGNORECASE,
-    )
-    if m:
-        d, mo, yr = int(m.group(1)), int(m.group(2)), int(m.group(3) or fallback_year)
-        try:
-            return datetime(yr, mo, d).strftime("%Y-%m-%d")
-        except Exception:
-            pass
-
-    # 2. Dạng tháng: trong tháng 11 năm 2026 / trong tháng 11/2026 -> ngày cuối tháng
-    m2 = re.search(r"trong\s+tháng\s+(\d{1,2})(?:\s*(?:/|năm\s*)\s*(\d{4}))?", clause, flags=re.IGNORECASE)
-    if m2:
-        mo = int(m2.group(1))
-        yr = int(m2.group(2) or fallback_year)
-        if 1 <= mo <= 12:
-            last_day = calendar.monthrange(yr, mo)[1]
-            return datetime(yr, mo, last_day).strftime("%Y-%m-%d")
-
-    return None
-
-
-def extract_assigned_tasks_from_text(
-    so_ky_hieu: str,
-    ngay_tao: str,
-    nguoi_ky: str,
-    trich_yeu: str,
-    full_text: str,
-    doc_id: str,
-) -> List[Dict[str, Any]]:
-    """
-    Phân tích toàn văn Công văn / Thông báo / Kế hoạch của Đảng uỷ xã để bóc tách
-    các điều khoản giao việc (bắt đầu bằng 'Giao ...') thành nhiệm vụ 5 Rõ cho `so_nhiem_vu`.
-    """
-    code = infer_doc_type_code(so_ky_hieu, "")
-    if code not in ("CV", "TB", "KL", "KH"):
-        return []
-
-    dt_giao = _parse_dmy(ngay_tao) or datetime.now()
-    ngay_giao_iso = dt_giao.strftime("%Y-%m-%d")
-
-    # Tách theo đoạn / gạch đầu dòng có từ khoá "Giao <cơ quan>"
-    segments = re.split(r"(?:\n+|(?=\s[-+•]\s*Giao\s))", full_text or "")
-    tasks: List[Dict[str, Any]] = []
-    seen_agencies = set()
-
-    for seg in segments:
-        seg_clean = re.sub(r"\s+", " ", seg).strip()
-        if len(seg_clean) < 25:
-            continue
-        if not re.search(r"\bgiao\s+", seg_clean, flags=re.IGNORECASE):
-            continue
-
-        for pat, cq_name, cq_code, phoi_hop in AGENCY_RULES:
-            if re.search(rf"\bgiao\s+(?:cho\s+)?{pat}", seg_clean, flags=re.IGNORECASE):
-                if cq_code in seen_agencies:
-                    continue
-                seen_agencies.add(cq_code)
-                deadline_iso = extract_deadline_from_clause(seg_clean, dt_giao.year)
-                today_iso = datetime.now().strftime("%Y-%m-%d")
-                trang_thai = "Quá hạn" if (deadline_iso and deadline_iso < today_iso) else "Đang thực hiện"
-
-                tasks.append({
-                    "so_hieu_vb": so_ky_hieu,
-                    "doc_id": doc_id,
-                    "co_quan_chu_tri": cq_name,
-                    "co_quan_chu_tri_code": cq_code,
-                    "co_quan_phoi_hop": phoi_hop,
-                    "lanh_dao_chi_dao": nguoi_ky or "Thường trực Đảng uỷ",
-                    "cap_trinh": "Ban Thường vụ Đảng uỷ" if "ban thường vụ" in seg_clean.lower() else "Thường trực Đảng uỷ",
-                    "noi_dung_nhiem_vu": seg_clean[:500],
-                    "ngay_giao": ngay_giao_iso,
-                    "deadline_date": deadline_iso,
-                    "deadline_time": "17:00",
-                    "deadline_type": "EXACT" if deadline_iso else "UNSET",
-                    "trang_thai": trang_thai,
-                    "muc_do_uu_tien": "Cao" if deadline_iso else "Bình thường",
-                    "linh_vuc": "Chỉ đạo điều hành",
-                    "created_from_wf": "dhtn_sync_vb_di",
-                })
-                break
-
-    return tasks
-
-
-def detect_completed_task_candidates(so_ky_hieu: str, trich_yeu: str, full_text: str) -> List[str]:
-    """Kiểm tra xem văn bản đầu ra (-BC/ĐU, -KH/ĐU) có khớp với nhiệm vụ đang mở trong `so_nhiem_vu` không."""
-    code = infer_doc_type_code(so_ky_hieu, "")
-    if code not in ("BC", "KH", "NQ", "CTr", "QĐ"):
-        return []
-
-    open_tasks = [
-        t for t in db_service.get_tasks(limit=200)
-        if str(t.get("trang_thai") or "").strip().lower() not in ("hoàn thành", "hoan_thanh", "done")
-    ]
-    if not open_tasks:
-        return []
-
-    blob = _norm(f"{trich_yeu} {(full_text or '')[:1500]}")
-    hits = []
-    for t in open_tasks:
-        sh_src = (t.get("so_hieu_vb") or "").strip()
-        nd = t.get("noi_dung_nhiem_vu") or ""
-        # Khớp nếu nhắc lại số hiệu văn bản giao việc hoặc số hiệu văn bản Tỉnh uỷ nêu trong nhiệm vụ
-        refs = re.findall(r"\b\d+[-/](?:KH|CTr|CV|CT|NQ|KL)/[A-ZĐU]+\b", nd, flags=re.IGNORECASE)
-        if sh_src:
-            refs.append(sh_src)
-        for ref in refs:
-            if len(ref) >= 5 and _norm(ref) in blob and _norm(ref) != _norm(so_ky_hieu):
-                hits.append(f"{t['task_id']} ({t['co_quan_chu_tri']}, hạn {t.get('deadline_date')}) <-> {so_ky_hieu}")
-                break
-    return hits
 
 
 def extract_full_pdf_from_vb_di_modal(ab: ABClient, wait_sec: float = 10.0) -> Tuple[str, int]:
@@ -379,7 +225,42 @@ def extract_full_pdf_from_vb_di_modal(ab: ABClient, wait_sec: float = 10.0) -> T
             all_parts.append(chunk_txt)
 
     full_text = "\n\n".join(all_parts).strip()
+    # Tự động lọc bỏ watermark bản quyền của trình xem PDF.js ĐHTN
+    full_text = re.sub(
+        r"Tài liệu này thuộc sở hữu của các cơ quan Đảng\.?\s*Việc phát tán,\s*sử dụng trái phép bị nghiêm cấm\.?",
+        "",
+        full_text,
+        flags=re.IGNORECASE,
+    )
+    full_text = re.sub(r"\n{3,}", "\n\n", full_text).strip()
     return full_text, num_pages
+
+
+def goto_vb_di_page(ab: ABClient, target_page: int, max_steps: int = 20) -> bool:
+    """Chuyển bảng 'Theo dõi văn bản đi' về đúng trang `target_page` (có polling getActivePage)."""
+    for _ in range(max_steps):
+        cur = get_active_page(ab)
+        if cur == target_page:
+            return True
+        if cur < 0:
+            return False
+        btn_cls = ".z-paging-next" if cur < target_page else ".z-paging-prev"
+        _, res_out, _ = ab.eval(f"""(() => {{
+            const tp = Array.from(document.querySelectorAll('.z-tabpanel')).find(t => window.getComputedStyle(t).display !== 'none' && t.offsetHeight > 0);
+            const btn = (tp || document).querySelector('{btn_cls}');
+            if (btn && !btn.disabled && !btn.classList.contains('z-paging-disabled') && !btn.classList.contains('z-paging-btn-disd')) {{
+                btn.click();
+                return '1';
+            }}
+            return '0';
+        }})()""")
+        if "1" not in str(res_out):
+            return False
+        for _w in range(12):
+            time.sleep(0.4)
+            if get_active_page(ab) != cur:
+                break
+    return get_active_page(ab) == target_page
 
 
 def save_markdown_and_rag(
@@ -407,8 +288,12 @@ def save_markdown_and_rag(
     target_path = MD_ROOT / folder_name / filename
 
     doc_id = db_service.make_canonical_doc_key(so_ky_hieu, ngay_iso, "DU")
-    is_core = code in ("NQ", "CT", "CTr", "KH", "KL", "QC", "QĐi", "ĐA", "PA", "HD", "BC")
-    vong_doi = "CORE_DIRECTIVE" if is_core else "TASK_ASSIGNMENT"
+    is_core = code in ("NQ", "CT", "CTr", "KH", "KL", "QC", "QĐi", "ĐA", "PA", "HD", "BC", "TB", "QĐ")
+    vong_doi = (
+        "CORE_DIRECTIVE"
+        if code in ("NQ", "CT", "CTr", "KH", "KL", "QC", "QĐi", "ĐA", "PA", "HD", "QĐ")
+        else ("THEMATIC_CASE" if code in ("BC", "TB") else "TASK_ASSIGNMENT")
+    )
 
     header_line = (
         f'{the_loai or folder_name} số {so_ky_hieu} ngày {ngay_dmy} của Đảng uỷ xã Công Hải '
@@ -433,16 +318,51 @@ def save_markdown_and_rag(
     if dry_run:
         return doc_id, False
 
-    target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(md_content, encoding="utf-8")
-
-    # Lưu metadata vào `so_van_ban` và (nếu là văn bản cốt lõi có toàn văn) nạp chunk + vector vào RAG
+    # Lưu metadata vào `so_van_ban` và (nếu là văn bản cốt lõi/chuyên đề có toàn văn) nạp chunk + vector vào RAG
     doc_id = db_service.make_canonical_doc_key(so_ky_hieu, ngay_iso, "DU")
-    rel_path = str(target_path.relative_to(BASE_DIR)).replace("\\", "/")
     file_hash = hashlib.sha256(md_content.encode("utf-8")).hexdigest()
     try:
         from server.services import rag_service
 
+        if is_core and len(full_text.strip()) > 100:
+            ok_rag, msg_rag, meta = rag_service.commit_reviewed_document({
+                "file_path": "",
+                "so_hieu_vb": so_ky_hieu,
+                "ngay_ban_hanh": ngay_iso,
+                "co_quan_ban_hanh_code": "DU",
+                "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
+                "the_loai_vb": code,
+                "nhom_vong_doi": vong_doi,
+                "trich_yeu": trich_yeu,
+                "nguoi_ky": nguoi_ky,
+                "full_text": full_text.strip(),
+            })
+            if not ok_rag:
+                logger.warning(f"Nạp RAG cho {so_ky_hieu} chưa thành công: {msg_rag}")
+                return doc_id, False
+            saved_md = (meta or {}).get("md_saved_path") or str(target_path)
+            # Bảo toàn ma_ho_so_eoffice sau commit_reviewed_document
+            db_service.add_or_update_document({
+                "doc_id": doc_id,
+                "file_hash": file_hash,
+                "ma_ho_so_eoffice": str(eoffice_id),
+                "so_hieu_vb": so_ky_hieu,
+                "loai_luong": "VAN_BAN_DI",
+                "the_loai_vb": code,
+                "cap_ban_hanh": "XA_CONG_HAI",
+                "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
+                "co_quan_ban_hanh_code": "DU",
+                "ngay_ban_hanh": ngay_iso,
+                "trich_yeu": trich_yeu,
+                "nhom_vong_doi": vong_doi,
+                "nguoi_ky": nguoi_ky,
+                "file_path": saved_md,
+            })
+            return doc_id, True
+
+        target_path.parent.mkdir(parents=True, exist_ok=True)
+        target_path.write_text(md_content, encoding="utf-8")
+        rel_path = str(target_path.relative_to(BASE_DIR)).replace("\\", "/")
         doc_id = db_service.add_or_update_document({
             "doc_id": doc_id,
             "file_hash": file_hash,
@@ -460,40 +380,6 @@ def save_markdown_and_rag(
             "nguoi_ky": nguoi_ky,
             "file_path": rel_path,
         })
-        if is_core and len(full_text.strip()) > 100:
-            ok_rag, msg_rag, _meta = rag_service.commit_reviewed_document({
-                "file_path": str(target_path),
-                "so_hieu_vb": so_ky_hieu,
-                "ngay_ban_hanh": ngay_iso,
-                "co_quan_ban_hanh_code": "DU",
-                "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
-                "the_loai_vb": code,
-                "nhom_vong_doi": vong_doi,
-                "trich_yeu": trich_yeu,
-                "nguoi_ky": nguoi_ky,
-                "full_text": full_text.strip(),
-            })
-            if not ok_rag:
-                logger.warning(f"Nạp RAG cho {so_ky_hieu} chưa thành công: {msg_rag}")
-                return doc_id, False
-            # Bảo toàn ma_ho_so_eoffice sau commit_reviewed_document
-            db_service.add_or_update_document({
-                "doc_id": doc_id,
-                "file_hash": file_hash,
-                "ma_ho_so_eoffice": str(eoffice_id),
-                "so_hieu_vb": so_ky_hieu,
-                "loai_luong": "VAN_BAN_DI",
-                "the_loai_vb": code,
-                "cap_ban_hanh": "XA_CONG_HAI",
-                "co_quan_ban_hanh": "Đảng uỷ xã Công Hải",
-                "co_quan_ban_hanh_code": "DU",
-                "ngay_ban_hanh": ngay_iso,
-                "trich_yeu": trich_yeu,
-                "nhom_vong_doi": vong_doi,
-                "nguoi_ky": nguoi_ky,
-                "file_path": rel_path,
-            })
-            return doc_id, True
         return doc_id, True
     except Exception as ex:
         logger.warning(f"Lưu metadata/RAG cho {so_ky_hieu} gặp lỗi: {ex}")
@@ -641,9 +527,7 @@ def sync_vb_di(
         "skipped_processed": 0,
         "processed_new": 0,
         "rag_ingested": 0,
-        "tasks_created": [],
-        "tasks_without_deadline": [],
-        "close_suggestions": [],
+        "new_docs_for_review": [],
         "diff_proposals_created": [],
         "errors": [],
     }
@@ -689,7 +573,13 @@ def sync_vb_di(
     for idx, r in enumerate(pending, 1):
         eid = r["eoffice_id"]
         so_kh = r["so_ky_hieu"]
-        logger.info(f"[{idx}/{len(pending)}] Đang đọc VB đi: {so_kh} (ID={eid})...")
+        logger.info(f"[{idx}/{len(pending)}] Đang đọc VB đi: {so_kh} (ID={eid}, trang={r.get('page_num', 0)})...")
+
+        # Bắt buộc chuyển bảng về đúng trang chứa văn bản trước khi mở dòng
+        target_pg = int(r.get("page_num", 0))
+        if not goto_vb_di_page(ab, target_pg):
+            summary["errors"].append(f"{so_kh}: không chuyển được về trang {target_pg}")
+            continue
 
         # Mở modal chi tiết theo ID hoặc Số ký hiệu trên bảng hiện tại (click thật qua CDP)
         _, click_out, _ = ab.eval(f"""(() => {{
@@ -737,33 +627,24 @@ def sync_vb_di(
         elif not dry_run:
             summary["errors"].append(f"{so_kh}: RAG_OR_METADATA_FAILED")
 
-        # 3. Bóc tách Công văn giao việc -> ghi `so_nhiem_vu`
-        extracted_tasks = extract_assigned_tasks_from_text(
-            so_kh, r["ngay_tao"], r["nguoi_ky"], r["trich_yeu"], full_text, doc_id
-        )
-        created_here = 0
-        for t in extracted_tasks:
-            if not dry_run:
-                ok_t, tid, act = db_service.add_or_update_task(t)
-                if ok_t:
-                    created_here += 1
-                    summary["tasks_created"].append(f"{tid} [{t['co_quan_chu_tri_code']}] {so_kh} (hạn {t.get('deadline_date') or 'chưa rõ'})")
-                    if not t.get("deadline_date"):
-                        summary["tasks_without_deadline"].append(f"{tid} ({t['co_quan_chu_tri']} - {so_kh})")
-            else:
-                summary["tasks_created"].append(f"[DRY-RUN] [{t['co_quan_chu_tri_code']}] {so_kh} (hạn {t.get('deadline_date') or 'chưa rõ'})")
+        # 3. Ghi nhận danh sách văn bản mới để Antigravity trực tiếp đọc và bóc tách nhiệm vụ 5 Rõ (Antigravity-First)
+        doc_code = infer_doc_type_code(so_kh, r["the_loai"])
+        summary["new_docs_for_review"].append({
+            "doc_id": doc_id,
+            "so_ky_hieu": so_kh,
+            "the_loai": doc_code,
+            "ngay_tao": r["ngay_tao"],
+            "nguoi_ky": r["nguoi_ky"],
+            "trich_yeu": r["trich_yeu"],
+        })
 
-        # 4. Đối soát gợi ý đóng nhiệm vụ cũ
-        close_hits = detect_completed_task_candidates(so_kh, r["trich_yeu"], full_text)
-        summary["close_suggestions"].extend(close_hits)
-
-        # 4.5 Đối chiếu Gold Diff với dự thảo AI cục bộ (`van_ban_du_thao/`) để tạo đề xuất tự học
+        # 4. Đối chiếu Gold Diff với dự thảo AI cục bộ (`van_ban_du_thao/`) để tạo đề xuất tự học
         if enable_diff and len(full_text) >= 120:
             try:
                 from server.services import memory_consolidator
                 diff_res = memory_consolidator.compare_signed_doc_with_local_drafts(
                     so_ky_hieu=so_kh,
-                    doc_type=infer_doc_type_code(so_kh, r["the_loai"]),
+                    doc_type=doc_code,
                     trich_yeu=r["trich_yeu"],
                     signed_text=full_text,
                     ngay_ban_hanh=r["ngay_tao"],
@@ -783,7 +664,7 @@ def sync_vb_di(
         if not dry_run:
             db_service.mark_vb_di_processed(
                 eid, so_kh, r["ngay_tao"], r["the_loai"],
-                status="OK", rag_ingested=1 if rag_ok else 0, tasks_created=created_here
+                status="OK", rag_ingested=1 if rag_ok else 0, tasks_created=0
             )
         summary["processed_new"] += 1
         time.sleep(random.uniform(min_delay, max_delay))
@@ -793,31 +674,18 @@ def sync_vb_di(
         db_service.update_dhtn_sync_state(
             SYNC_KEY,
             last_synced_date=den_ngay.strftime("%d/%m/%Y"),
-            notes=f"new={summary['processed_new']}, rag={summary['rag_ingested']}, tasks={len(summary['tasks_created'])}",
+            notes=f"new={summary['processed_new']}, rag={summary['rag_ingested']}",
         )
 
-    # Gửi thông báo Zalo gọn cho đ/c Việt nếu có nhiệm vụ mới, gợi ý đóng nhiệm vụ hoặc đề xuất tự học
-    if not dry_run and (summary["tasks_created"] or summary["close_suggestions"] or summary["diff_proposals_created"]):
+    # Gửi thông báo Zalo gọn cho đ/c Việt nếu có đề xuất tự học từ Gold Diff
+    if not dry_run and summary["diff_proposals_created"]:
         lines = [
             f"🔄 **ĐỒNG BỘ VĂN BẢN ĐI ĐHTN ({summary['tu_ngay']} → {summary['den_ngay']})**",
             f"• Văn bản mới xử lý: **{summary['processed_new']}** (Nạp RAG: **{summary['rag_ingested']}**)",
+            "\n🧠 **ĐỀ XUẤT TỰ HỌC TỪ DIFF VĂN BẢN ĐÃ KÝ (gõ /duyet_hoc để duyệt):**",
         ]
-        if summary["tasks_created"]:
-            lines.append("\n📌 **ĐÃ TỰ ĐỘNG GHI SỔ NHIỆM VỤ:**")
-            for item in summary["tasks_created"][:10]:
-                lines.append(f"- {item}")
-        if summary["tasks_without_deadline"]:
-            lines.append("\n⚠️ **NHIỆM VỤ CHƯA RÕ HẠN (CẦN Đ/C VIỆT ĐẶT HẠN):**")
-            for item in summary["tasks_without_deadline"][:5]:
-                lines.append(f"- {item}")
-        if summary["close_suggestions"]:
-            lines.append("\n✅ **GỢI Ý ĐÓNG NHIỆM VỤ ĐÃ CÓ VĂN BẢN ĐẦU RA:**")
-            for item in summary["close_suggestions"][:8]:
-                lines.append(f"- {item}")
-        if summary["diff_proposals_created"]:
-            lines.append("\n🧠 **ĐỀ XUẤT TỰ HỌC TỪ DIFF VĂN BẢN ĐÃ KÝ (gõ /duyet_hoc để duyệt):**")
-            for item in summary["diff_proposals_created"][:8]:
-                lines.append(f"- {item}")
+        for item in summary["diff_proposals_created"][:8]:
+            lines.append(f"- {item}")
         msg = "\n".join(lines)
         for cid in ADMIN_ZALO_IDS:
             zalo_api.send_message(cid, msg)
@@ -826,7 +694,7 @@ def sync_vb_di(
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Đồng bộ Văn bản đi ĐHTN (Mốc kép Dual Watermark + RAG + Sổ nhiệm vụ)")
+    parser = argparse.ArgumentParser(description="Đồng bộ Văn bản đi ĐHTN (Mốc kép Dual Watermark + RAG)")
     parser.add_argument("--cdp", type=int, default=9229, help="Cổng Chrome CDP (mặc định 9229)")
     parser.add_argument("--since", type=str, default=None, help="Ghi đè ngày bắt đầu (dd/mm/yyyy)")
     parser.add_argument("--limit", type=int, default=30, help="Số văn bản mới tối đa mỗi lượt")

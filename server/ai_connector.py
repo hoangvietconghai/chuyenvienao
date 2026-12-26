@@ -1156,8 +1156,16 @@ class DeepSeekClient:
                     resp = await client.post(endpoint, headers=headers, json=payload)
                     if resp.status_code == 200:
                         data = resp.json()
-                        content = data["choices"][0]["message"]["content"] or ""
-                        return content.strip()
+                        choices = data.get("choices") or []
+                        if choices:
+                            msg_obj = choices[0].get("message") or {}
+                            content = msg_obj.get("content") or ""
+                            if isinstance(content, str) and content.strip():
+                                return content.strip()
+                            last_err = f"empty_content (model={m}, finish={choices[0].get('finish_reason')})"
+                            continue
+                        last_err = f"no_choices (model={m})"
+                        continue
                     elif resp.status_code == 404:
                         continue
                     else:
