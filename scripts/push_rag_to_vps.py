@@ -101,6 +101,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", type=int, default=VPS_PORT, help="Cổng SSH")
     parser.add_argument("--user", default=VPS_USER, help="Tài khoản SSH")
     parser.add_argument(
+        "--ssh-key",
+        default=None,
+        help="Đường dẫn khoá bí mật SSH (mặc định tự dò ~/.ssh/id_ed25519_vps, id_ed25519, id_rsa; rơi về mật khẩu nếu không có).",
+    )
+    parser.add_argument(
         "--dry-run",
         action="store_true",
         help="Chỉ kiểm tra và đóng gói dữ liệu RAG ở máy cục bộ, không tải lên VPS.",
@@ -810,6 +815,68 @@ def _read_ssh_password(user: str, host: str) -> str:
     return sys.stdin.readline().strip()
 
 
+def _discover_ssh_key_paths(explicit_key: Optional[str] = None) -> List[Path]:
+    """Trả về danh sách khoá SSH hiện có trên máy (ưu tiên khoá chỉ định, sau đó ~/.ssh/id_ed25519_vps, id_ed25519, id_rsa)."""
+    candidates: List[Path] = []
+    if explicit_key:
+        candidates.append(Path(explicit_key).expanduser())
+    ssh_dir = Path.home() / ".ssh"
+    for name in ("id_ed25519_vps", "id_ed25519", "id_rsa"):
+        p = ssh_dir / name
+        if p not in candidates:
+            candidates.append(p)
+    return [p for p in candidates if p.is_file()]
+
+
+def _connect_ssh_client(args: argparse.Namespace):
+    """
+    Kết nối SSH tới VPS:
+      1. Ưu tiên xác thực bằng SSH key (không đụng mật khẩu).
+      2. Nếu không có SSH key hợp lệ, rơi về hỏi mật khẩu ẩn qua getpass/stdin.
+    """
+    paramiko = _import_paramiko()
+    ssh = paramiko.SSHClient()
+    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+
+    key_paths = _discover_ssh_key_paths(getattr(args, "ssh_key", None))
+    for key_path in key_paths:
+        try:
+            ssh.connect(
+                hostname=args.host,
+                port=args.port,
+                username=args.user,
+                key_filename=str(key_path),
+                timeout=15,
+                banner_timeout=15,
+                allow_agent=False,
+                look_for_keys=False,
+            )
+            print(f"  ✓ Xác thực SSH bằng khoá riêng thành công: {key_path.name}")
+            return ssh
+        except Exception:
+            try:
+                ssh.close()
+            except Exception:
+                pass
+
+    password = _read_ssh_password(args.user, args.host)
+    if not password:
+        print("❌ Không tìm thấy SSH key hợp lệ và chưa nhập mật khẩu SSH. Huỷ tác vụ.")
+        sys.exit(1)
+
+    ssh.connect(
+        hostname=args.host,
+        port=args.port,
+        username=args.user,
+        password=password,
+        timeout=15,
+        banner_timeout=15,
+        allow_agent=False,
+        look_for_keys=False,
+    )
+    return ssh
+
+
 def pull_ops_from_vps(args: argparse.Namespace) -> None:
     """Kéo 1 chiều toàn bộ Phân vùng A (dữ liệu vận hành & trí nhớ sống) từ VPS về máy cục bộ."""
     print("=" * 76)
@@ -827,18 +894,10 @@ def pull_ops_from_vps(args: argparse.Namespace) -> None:
             print("❌ Đã huỷ thao tác theo yêu cầu của đồng chí.")
             return
 
-    password = _read_ssh_password(args.user, args.host)
-    if not password:
-        print("❌ Chưa nhập mật khẩu SSH. Huỷ tác vụ.")
-        sys.exit(1)
-
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     remote_ops = f"/tmp/vps_ops_pull_{timestamp}.db"
     local_backup = BASE_DIR / "backups" / f"before_pull_ops_{timestamp}.db"
-
-    paramiko = _import_paramiko()
-    ssh = paramiko.SSHClient()
-    ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
+    ssh = None
 
     remote_export_py = (
         "import hashlib, sqlite3, sys; from pathlib import Path; "
@@ -858,16 +917,7 @@ def pull_ops_from_vps(args: argparse.Namespace) -> None:
         local_ops = Path(tmp_dir) / f"vps_ops_pull_{timestamp}.db"
         try:
             print(f"\n>> [1/3] Kết nối SSH tới {args.host} và chụp nóng Phân vùng A (không dừng dịch vụ)...")
-            ssh.connect(
-                hostname=args.host,
-                port=args.port,
-                username=args.user,
-                password=password,
-                timeout=15,
-                banner_timeout=15,
-                allow_agent=False,
-                look_for_keys=False,
-            )
+            ssh = _connect_ssh_client(args)
             remote_py = exec_remote_checked(
                 ssh, f"if [ -x {REMOTE_PYTHON} ]; then echo {REMOTE_PYTHON}; else echo python3; fi"
             )
@@ -900,11 +950,12 @@ def pull_ops_from_vps(args: argparse.Namespace) -> None:
             print("  ✓ Xác thực SHA-256 4 bảng RAG + 2 bảng ĐHTN cục bộ: NGUYÊN VẸN 100%.")
             print("\n🎉 KÉO PHÂN VÙNG A (VPS -> LOCAL) THÀNH CÔNG!")
         finally:
-            try:
-                ssh.exec_command(f"rm -f '{remote_ops}'")
-            except Exception:
-                pass
-            ssh.close()
+            if ssh is not None:
+                try:
+                    ssh.exec_command(f"rm -f '{remote_ops}'")
+                except Exception:
+                    pass
+                ssh.close()
 
 
 def main():
@@ -978,31 +1029,14 @@ def main():
                 print("❌ Đã huỷ thao tác theo yêu cầu của đồng chí.")
                 return
 
-        password = getpass.getpass(f"🔑 Nhập mật khẩu SSH cho {args.user}@{args.host}: ")
-        if not password:
-            print("❌ Chưa nhập mật khẩu. Huỷ tác vụ.")
-            sys.exit(1)
-
-        paramiko = _import_paramiko()
-        ssh = paramiko.SSHClient()
-        ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-
         remote_staging = f"/tmp/rag_staging_{timestamp}.db"
         remote_backup = f"{REMOTE_BACKUP_DIR}/before_rag_push_{timestamp}.db"
         service_stopped = False
+        ssh = None
 
         try:
             print(f"\n>> [3/5] Đang kết nối SSH/SFTP tới {args.host}...")
-            ssh.connect(
-                hostname=args.host,
-                port=args.port,
-                username=args.user,
-                password=password,
-                timeout=15,
-                banner_timeout=15,
-                allow_agent=False,
-                look_for_keys=False,
-            )
+            ssh = _connect_ssh_client(args)
 
             exec_remote_checked(ssh, f"mkdir -p {REMOTE_APP_DIR}/data {REMOTE_BACKUP_DIR}")
 
@@ -1055,11 +1089,12 @@ def main():
                     print(f"  ⚠️ Không thể tự khởi động lại dịch vụ chuyenvienao: {restart_err}")
             sys.exit(1)
         finally:
-            try:
-                ssh.exec_command(f"rm -f '{remote_staging}'")
-            except Exception:
-                pass
-            ssh.close()
+            if ssh is not None:
+                try:
+                    ssh.exec_command(f"rm -f '{remote_staging}'")
+                except Exception:
+                    pass
+                ssh.close()
 
 
 if __name__ == "__main__":
